@@ -2,9 +2,6 @@
 
 ## Overview
 
-This component prepares incoming Walmart sales data for the
-forecasting model used in Section 4.
-
 The preprocessing pipeline:
 1. Validates incoming sales records.
 2. Cleans and standardizes the data.
