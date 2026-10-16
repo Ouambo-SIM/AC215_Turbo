@@ -29,9 +29,10 @@ current = pd.DataFrame({
     ),
 })
 
-results = detect_data_drift(reference, current)
+if __name__ == "__main__":
+    results = detect_data_drift(reference, current)
 
-print(results.to_string(index=False))
+    print(results.to_string(index=False))
 
-# write result to bucket
-read_write.write_pdf_to_bucket(results,'data/metrics.csv')
+    # write result to bucket
+    read_write.write_pdf_to_bucket(results,'data/metrics.csv')
