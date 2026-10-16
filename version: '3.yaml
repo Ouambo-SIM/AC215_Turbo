@@ -1,0 +1,8 @@
+version: '3.8'
+
+services:
+  frontend:
+    build: .
+    container_name: frontend_container_a
+    ports:
+      - "80:80"
