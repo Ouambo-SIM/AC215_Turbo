@@ -18,7 +18,7 @@ The preprocessing pipeline:
 | m5_context.py | Joins sales data with calendar and weekly prices |
 | features.py | Creates calendar and historical lag features |
 | pipeline.py | Connects the preprocessing functions |
-| test_*.py | Unit and integration tests |
+| testing/ | Unit and integration tests |
 
 ## Input Data
 
@@ -80,7 +80,7 @@ Dependency: pandas
 
 From the repository root, run:
 
-    python -m unittest discover -s section3 -p 'test_*.py' -v
+    python -m unittest discover -s section3/testing -p 'test_*.py' -v
 
 The current implementation has 22 passing tests covering
 validation, cleaning, calendar and price joins, feature

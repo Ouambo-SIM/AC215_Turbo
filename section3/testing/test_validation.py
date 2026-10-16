@@ -5,7 +5,7 @@ Basic tests for Section 3 data validation.
 import unittest
 import pandas as pd
 
-from validation import validate_sales_data
+from section3.validation import validate_sales_data
 
 
 class TestSalesValidation(unittest.TestCase):
