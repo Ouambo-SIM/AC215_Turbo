@@ -1,14 +1,24 @@
-# Frontend (Container A)
+# Container A — Frontend UI (Nginx)
 
-Servidor web Nginx (`nginx:alpine`) para servir la interfaz de usuario de **Signalflow**.
+## Overview
+The frontend component serves as the web interface for **Signalflow**, providing a visual dashboard for interactive monitoring and model maintenance tracking.
 
-## Archivos incluidos
-* `Signalflow.html`: Interfaz de usuario interactiva.
-* `nginx.conf`: Configuración personalizable para Nginx.
-* `Dockerfile`: Especificación del contenedor de producción.
-* `docker-compose.yml`: Configuración para levantar el servicio localmente.
+The web service:
+1. Runs a lightweight Nginx web server (`nginx:alpine`).
+2. Serves `Signalflow.html` as the main user interface on port 80.
+3. Cleans up default Nginx landing pages upon container build.
+4. Containerizes static assets for local deployment and service orchestration.
 
-## Instrucciones de ejecución
+## Project Structure
+
+| File | Purpose |
+| :--- | :--- |
+| `Signalflow.html` | Interactive web dashboard user interface |
+| `nginx.conf` | Nginx web server configuration |
+| `Dockerfile` | Image configuration based on `nginx:alpine` |
+| `docker-compose.yml` | Container orchestration and port 80 mapping |
+
+## Running the Container
+From the `frontend` folder, start the container:
 ```bash
 docker compose up -d
-
