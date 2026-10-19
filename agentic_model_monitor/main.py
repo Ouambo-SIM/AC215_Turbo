@@ -3,12 +3,16 @@ import os
 import numpy as np
 import pandas as pd
 from tools import detect_data_drift
+
+# read the bucket name from the environment variable
 bucket_name = os.environ['GS_BUCKET']
 read_write = gs_bucket_sync(bucket_name,'secrets','apcpmp215-136a9c30ca9d.json')
-read_write.write_text_to_bucket('secrets/test.csv','data/test.csv')# this is just to test the utility
-
-
-
+'''
+Features data would be loaded from the bucket and used to detect data drift.
+ Below is a sample code to generate synthetic data for testing the data drift
+detection functionality. In practice, we would replace this synthetic 
+data generation with actual data loading from your Google Cloud Storage bucket.
+'''
 rng = np.random.default_rng(42)
 
 reference = pd.DataFrame({
