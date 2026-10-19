@@ -3,9 +3,7 @@ from dotenv import dotenv_values
 from supabase import create_client
 
 # 1. Load credentials
-SECRETS_PATH = Path(
-    r"C:\Users\Ivano\Large datasets\secrets\supabase"
-)
+SECRETS_PATH = Path("/secrets/supabase")
 
 credentials = dotenv_values(SECRETS_PATH)
 
