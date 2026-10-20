@@ -16,10 +16,10 @@ The project's goal is to connect monitoring with evidence-based corrective actio
 
 ## Project components(MS2)
 
-1. **Sales ingestion** — Prepares `Good`, `Drift`, and `removed_pattern` sales-data scenarios, then provides scripts for inserting prepared records into Supabase and retrieving the latest record. See the [sales ingestion README](sales_ingestion/README.md).
-2. **Data processor** — Validates prepared feature records, expands nested lag features, and returns a consistent pandas DataFrame for downstream monitoring. See the [data processor README](data_processor/README.md).
-3. **Agentic model monitor** — Compares reference and current tabular data for feature-level drift and can store monitoring metrics in Google Cloud Storage. Its current example uses synthetic data. See the [agentic model monitor README](agentic_model_monitor/README.md).
-4. **Frontend** — Serves the Signalflow static dashboard through Nginx, providing a visual interface for monitoring and model-maintenance tracking. See the [frontend README](frontend/README.md).
+1. **Sales ingestion** — Prepares `Good`, `Drift`, and `removed_pattern` sales-data scenarios, then provides scripts for inserting prepared records into Supabase and retrieving the latest record. See the [sales ingestion README](src/sales_ingestion/README.md).
+2. **Data processor** — Validates prepared feature records, expands nested lag features, and returns a consistent pandas DataFrame for downstream monitoring. See the [data processor README](src/data_processor/README.md).
+3. **Agentic model monitor** — Compares reference and current tabular data for feature-level drift and can store monitoring metrics in Google Cloud Storage. Its current example uses synthetic data. See the [agentic model monitor README](src/agentic_model_monitor/README.md).
+4. **Frontend** — Serves the Signalflow static dashboard through Nginx, providing a visual interface for monitoring and model-maintenance tracking. See the [frontend README](src/frontend/README.md).
 
 Further details about each component's functionality, setup, and current integration status can be found in its respective README.
 
