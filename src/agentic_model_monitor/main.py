@@ -14,7 +14,8 @@ from tools import detect_data_drift
 
 # read the bucket name from the environment variable
 bucket_name = os.environ['GS_BUCKET']
-read_write = gs_bucket_sync(bucket_name,'secrets','apcpmp215-136a9c30ca9d.json')
+key_file_name = os.environ['KEY_FILE_NAME']
+read_write = gs_bucket_sync(bucket_name,'secrets',key_file_name)
 '''
 Features data would be loaded from the bucket and used to detect data drift.
  Below is a sample code to generate synthetic data for testing the data drift

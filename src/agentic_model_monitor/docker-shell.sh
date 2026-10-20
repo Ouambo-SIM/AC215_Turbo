@@ -7,12 +7,13 @@ set -e
 export IMAGE_NAME="drift_detector"
 export BASE_DIR=$(pwd)
 export GS_BUCKET="ac215-final-project"
-
+export KEY_FILE_NAME="apcpmp215-136a9c30ca9d.json"
 #Build Image
 docker build -t "$IMAGE_NAME" -f "$BASE_DIR/Dockerfile" "$BASE_DIR"
 
 # Run Container
 docker run --rm --name $IMAGE_NAME -ti \
--v "$BASE_DIR/../../secrets:/app/secrets" \
+-v "$BASE_DIR/../../../secrets:/app/secrets" \
 -e GS_BUCKET="$GS_BUCKET" \
+-e KEY_FILE_NAME="$KEY_FILE_NAME" \
 "$IMAGE_NAME"
