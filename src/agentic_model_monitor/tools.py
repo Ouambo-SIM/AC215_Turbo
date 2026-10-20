@@ -11,10 +11,20 @@ def detect_data_drift(
     categorical_columns=None,
     exclude_columns=None,
 ) -> pd.DataFrame:
-
+    """Compare shared features in reference and current datasets.
+    Numeric and categorical features use statistical tests to identify distribution changes.
+    Input:
+        `reference`: Baseline feature data.
+        `current`: New feature data to compare with the baseline.
+        `alpha`: Significance threshold for deciding whether drift is detected.
+        `categorical_columns`: Optional columns to treat as categorical.
+        `exclude_columns`: Optional columns to omit from the comparison.
+    Output: A DataFrame containing per-feature test statistics and drift decisions.
+    """
     categorical_columns = set(categorical_columns or [])
     exclude_columns = set(exclude_columns or [])
 
+    # Analyze only columns present in both datasets and not explicitly excluded.
     columns = (
         set(reference.columns)
         & set(current.columns)
@@ -37,6 +47,7 @@ def detect_data_drift(
         )
 
         if is_numeric:
+            # Clean numeric values, then combine the KS test with Wasserstein distance.
             ref = pd.to_numeric(ref, errors="coerce")
             cur = pd.to_numeric(cur, errors="coerce")
 
@@ -60,6 +71,7 @@ def detect_data_drift(
             })
 
         else:
+            # Compare categorical frequency counts using a chi-square contingency table.
             categories = ref.astype(str).unique().tolist()
             categories += [
                 x for x in cur.astype(str).unique()
