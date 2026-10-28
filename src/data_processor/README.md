@@ -1,120 +1,91 @@
-# Data Processor
+# Data Processor — Section 3
 
 ## Purpose
 
-The Data Processor sits between `sales_ingestion` and `agentic_model_monitor`.
-It validates the prepared feature records produced by ingestion, flattens the nested
-`lag_features` object used in Supabase, and returns a consistent pandas DataFrame for
-downstream model monitoring.
+The Data Processor sits between `sales_ingestion` (Section 2) and `agentic_model_monitor` (Section 4).
 
-## Milestone 2 Flow
+Franck's component generates the historical features and stores them in Supabase. Our component validates and organizes these prepared records into a pandas DataFrame for Yoseph's drift detector.
+
+## Data Flow
 
 ```text
 sales_ingestion
       |
-      | prepared feature records
       v
    Supabase
       |
-      | current fields + lag_features
       v
-data_processor
+prepared_features.py
       |
-      | validated pandas DataFrame
+      v
+Pandas DataFrame (1,672 columns)
+      |
       v
 agentic_model_monitor
-      |
-      | drift metrics / monitoring output
-      v
-  GCS / frontend
 ```
 
-## Section 2 Input Contract
-
-The current ingestion workflow performs the 128-lag feature engineering before records
-are inserted into Supabase. Each prepared record is expected to contain these eight
-current-day fields:
-
-- `wday`
-- `month`
-- `event_name_1`
-- `event_type_1`
-- `event_name_2`
-- `event_type_2`
-- `sell_price`
-- `day_of_month`
-
-Historical features are stored inside the nested `lag_features` dictionary.
-
-The Data Processor expands those values into normal DataFrame columns. With 128 lags,
-the expected prepared schema contains:
-
-```text
-8 current-day features
-+ 13 historical features x 128 lags
-= 1,672 feature columns
-```
-
-## Section 4 Output Contract
-
-The downstream drift monitor is designed to receive pandas DataFrames, for example:
-
-```python
-detect_data_drift(reference: pd.DataFrame, current: pd.DataFrame)
-```
-
-The Data Processor therefore returns a pandas DataFrame with a consistent 1,672-column
-schema. The team still needs to define how reference and current record windows are
-selected from storage.
+The complete live integration is still in progress.
 
 ## Project Structure
 
 ```text
 data_processor/
+├── prepared_features.py
+├── integration_demo.py
+├── testing/
+│   └── test_prepared_features.py
 ├── Dockerfile
 ├── pyproject.toml
 ├── uv.lock
 ├── README.md
-├── prepared_features.py
-├── integration_demo.py
-├── validation.py
-├── cleaning.py
-├── m5_context.py
-├── features.py
-├── pipeline.py
-└── testing/
+├── .gitignore
+└── .dockerignore
 ```
 
-`prepared_features.py` is the primary adapter for the current Supabase-based handoff.
-The earlier raw-data preprocessing modules are retained because they are tested and can
-still be used for raw M5 preprocessing experiments.
+## Main Files
 
-## Local Setup
+### prepared_features.py
 
-From the repository root, activate a local virtual environment if desired:
+This is our main processing file. It contains three functions:
+
+- `expected_feature_columns()`: Defines the expected 1,672 feature columns.
+- `flatten_supabase_record()`: Converts nested `lag_features` into ordinary dictionary fields.
+- `prepare_feature_dataframe()`: Converts records into a pandas DataFrame, checks required columns and missing values, and standardizes column order.
+
+The feature count is:
+
+8 current-day features + (13 historical features × 128 lags) = 1,672 columns.
+
+A lag represents a previous observation. For example, `Sales_Quantity_lag7` represents sales from seven previous daily observations.
+
+### integration_demo.py
+
+Creates three synthetic records that resemble Franck's prepared data and passes them through `prepare_feature_dataframe()`.
+
+Expected output: 3 rows and 1,672 columns.
+
+The demo does not retrieve actual Supabase records.
+
+### testing/test_prepared_features.py
+
+Contains three unit tests verifying:
+
+1. The expected feature count is 1,672.
+2. Two valid records produce a 2 × 1,672 DataFrame.
+3. Missing historical features cause an error.
+
+## Running Tests
+
+From the repository root:
 
 ```bash
-source ~/section3-venv/bin/activate
+PYTHONPATH="$PWD/src" python -m unittest \
+  data_processor.testing.test_prepared_features -v
 ```
 
-With the folder placed at `src/data_processor`, run all tests using:
+Expected result: 3 tests passing.
 
-```bash
-PYTHONPATH="$PWD/src" python -m unittest discover \
-  -s src/data_processor/testing \
-  -t src \
-  -p 'test_*.py' \
-  -v
-```
-
-Expected result:
-
-```text
-Ran 25 tests
-OK
-```
-
-Run the integration demo:
+## Running the Demo
 
 ```bash
 PYTHONPATH="$PWD/src" python -m data_processor.integration_demo
@@ -123,65 +94,42 @@ PYTHONPATH="$PWD/src" python -m data_processor.integration_demo
 Expected output includes:
 
 ```text
+Section 2-style records: 3
+Processed DataFrame rows: 3
 Processed feature columns: 1672
-Ready for agentic_model_monitor.detect_data_drift()
 ```
 
 ## Docker
 
-The service can be built and tested independently.
-
-From the repository root:
+Build:
 
 ```bash
-docker build \
-  -t data-processor \
+docker build -t data-processor \
   -f src/data_processor/Dockerfile \
   src/data_processor
 ```
 
-Run the container:
+Run:
 
 ```bash
 docker run --rm data-processor
 ```
 
-The container runs the Section 2-format integration demo by default.
+The container runs the synthetic integration demo.
 
-Expected output includes:
+## Current Limitations
 
-```text
-Section 2-style records: 3
-Processed DataFrame rows: 3
-Processed feature columns: 1672
-Ready for agentic_model_monitor.detect_data_drift()
-```
+- Actual Supabase records are not yet retrieved by this component.
+- Reference and current data windows still need to be selected for drift detection.
+- The connection to Yoseph's monitor has not been tested end to end.
+- Current validation checks structure and missing values, not all business rules.
 
-Run all tests inside Docker:
+## Summary
 
-```bash
-docker run --rm data-processor \
-  uv run \
-  --project /app/data_processor \
-  --locked \
-  python -m unittest discover \
-  -s data_processor/testing \
-  -p 'test_*.py' \
-  -v
-```
+Section 2 generates the features.
 
-Expected result:
+Section 3 validates, flattens, and organizes them.
 
-```text
-Ran 25 tests
-OK
-```
+Section 4 analyzes them for drift.
 
-## Current Integration Limits
-
-- `sales_ingestion` currently needs to provide multiple records, not only the latest row,
-  for meaningful drift detection.
-- The team must define how reference and current windows are labeled or selected.
-- The root `docker-compose.yml` still needs to orchestrate all services end to end.
-- Supabase and GCS credentials must be provided through environment variables or mounted
-  secrets and must not be committed to Git.
+Our three Python files implement, demonstrate, and test the Section 3 processing logic.
