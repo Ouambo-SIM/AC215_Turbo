@@ -1,0 +1,15 @@
+services:
+  data-processor:
+    build:
+      context: ./src/data_processor
+    working_dir: /workspace
+    volumes:
+      - ./src/data_processor:/workspace/src/data_processor
+      - ./configs:/workspace/configs
+      - ./data:/workspace/data
+    environment:
+      PYTHONPATH: /workspace/src
+      SUPABASE_URL: ${SUPABASE_URL:-}
+      SUPABASE_KEY: ${SUPABASE_KEY:-}
+      WANDB_API_KEY: ${WANDB_API_KEY:-}
+    command: ["uv", "run", "--project", "/app/data_processor", "--no-sync", "python", "-m", "data_processor.integration_demo"]

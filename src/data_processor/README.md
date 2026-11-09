@@ -1,125 +1,231 @@
-# Data Processor — Section 3
+# Data Processor — Milestone 3
 
-## Purpose
+## What does it do?
 
-The Data Processor sits between `sales_ingestion` (Section 2) and `agentic_model_monitor` (Section 4).
+The Data Processor prepares customer data for model training and monitoring.
 
-Franck's component generates the historical features and stores them in Supabase. Our component validates and organizes these prepared records into a pandas DataFrame for Yoseph's drift detector.
+It:
+1. Reads sales records from Supabase.
+2. Saves a reproducible snapshot.
+3. Validates and processes the features.
+4. Produces a Parquet dataset and trainer configuration.
 
-## Data Flow
+Our M5 test processed 363 records with 1,672 features each and no missing values.
 
-```text
-sales_ingestion
-      |
-      v
-   Supabase
-      |
-      v
-prepared_features.py
-      |
-      v
-Pandas DataFrame (1,672 columns)
-      |
-      v
-agentic_model_monitor
-```
+Flow:
+Supabase → Snapshot → Preprocessing → Parquet + Trainer JSON → Training / Monitoring
 
-The complete live integration is still in progress.
+## Project Files
 
-## Project Structure
+All Python files are in `src/data_processor/`.
 
-```text
-data_processor/
-├── prepared_features.py
-├── integration_demo.py
-├── testing/
-│   └── test_prepared_features.py
-├── Dockerfile
-├── pyproject.toml
-├── uv.lock
-├── README.md
-├── .gitignore
-└── .dockerignore
-```
+| File | Purpose |
+|---|---|
+| `config.py` | Reads and validates customer settings |
+| `supabase_source.py` | Retrieves Supabase records in batches |
+| `prepared_features.py` | Handles original M5 lag features |
+| `preprocessing.py` | Validates and processes the dataset |
+| `config_builder.py` | Generates trainer configuration |
+| `preprocessor_builder.py` | Builds the sklearn preprocessing transformer |
+| `agent_tools.py` | Tools for creating and inspecting configurations |
+| `pipeline_cli.py` | Runs snapshot and preprocessing commands |
+| `tracking.py` | W&B tracking support |
+| `gcs_store.py` | GCS configuration storage support |
+| `integration_demo.py` | Docker demo with sample records |
+| `testing/` | Unit tests |
+| `Dockerfile` | Container setup |
 
-## Main Files
+Files at the repository root:
 
-### prepared_features.py
+- `configs/customer_m5.yaml` — M5 source and feature settings
+- `configs/customer_raw_example.yaml` — Example for another data format
+- `configs/trainer_m5.json` — Generated trainer preprocessing configuration
+- `dvc.yaml` / `dvc.lock` — Reproducible pipeline
+- `docker-compose.dev.yml` — Docker development service
+- `.env` — Local credentials (never commit)
 
-This is our main processing file. It contains three functions:
+## Setup
 
-- `expected_feature_columns()`: Defines the expected 1,672 feature columns.
-- `flatten_supabase_record()`: Converts nested `lag_features` into ordinary dictionary fields.
-- `prepare_feature_dataframe()`: Converts records into a pandas DataFrame, checks required columns and missing values, and standardizes column order.
+Run commands from the repository root (`Agentic-Model-Maintenance`).
 
-The feature count is:
+Requirements:
+- Python 3.13
+- uv
+- Docker Desktop (for container demo)
+- Supabase access
+- Optional: W&B account and GCP access
 
-8 current-day features + (13 historical features × 128 lags) = 1,672 columns.
-
-A lag represents a previous observation. For example, `Sales_Quantity_lag7` represents sales from seven previous daily observations.
-
-### integration_demo.py
-
-Creates three synthetic records that resemble Franck's prepared data and passes them through `prepare_feature_dataframe()`.
-
-Expected output: 3 rows and 1,672 columns.
-
-The demo does not retrieve actual Supabase records.
-
-### testing/test_prepared_features.py
-
-Contains three unit tests verifying:
-
-1. The expected feature count is 1,672.
-2. Two valid records produce a 2 × 1,672 DataFrame.
-3. Missing historical features cause an error.
-
-## Running Tests
-
-From the repository root:
+Install uv on macOS if needed:
 
 ```bash
-PYTHONPATH="$PWD/src" python -m unittest \
-  data_processor.testing.test_prepared_features -v
+curl -LsSf https://astral.sh/uv/install.sh | sh
 ```
 
-Expected result: 3 tests passing.
-
-## Running the Demo
+Install Python dependencies:
 
 ```bash
-PYTHONPATH="$PWD/src" python -m data_processor.integration_demo
+uv sync --project src/data_processor
 ```
 
-Expected output includes:
+Create a root `.env` file:
 
-```text
-Section 2-style records: 3
-Processed DataFrame rows: 3
-Processed feature columns: 1672
+```dotenv
+SUPABASE_URL=https://YOUR-PROJECT-ID.supabase.co
+SUPABASE_KEY=YOUR_AUTHORIZED_API_KEY
 ```
 
-## Docker
+Use a backend secret only in a trusted backend environment.
+Never commit `.env`, expose credentials in screenshots, or put backend keys in frontend code.
 
-Build:
+Load the environment:
 
 ```bash
-docker build -t data-processor \
-  -f src/data_processor/Dockerfile \
-  src/data_processor
+set -a
+source .env
+set +a
+export PYTHONPATH="$PWD/src"
 ```
 
-Run:
+## Run the Real Data Pipeline
+
+1. Retrieve Supabase data:
 
 ```bash
-docker run --rm data-processor
+mkdir -p data/snapshots data/processed data/reports
+
+uv run --project src/data_processor \
+  python -m data_processor.pipeline_cli snapshot \
+  --config configs/customer_m5.yaml \
+  --output data/snapshots/customer_m5.jsonl
 ```
 
-The container runs the synthetic integration demo.
+2. Preprocess the snapshot:
 
-## Current Limitations
+```bash
+uv run --project src/data_processor \
+  python -m data_processor.pipeline_cli preprocess \
+  --config configs/customer_m5.yaml \
+  --snapshot data/snapshots/customer_m5.jsonl \
+  --output data/processed/customer_m5.parquet \
+  --report data/reports/customer_m5.json \
+  --trainer-config configs/trainer_m5.json
+```
 
-- Actual Supabase records are not yet retrieved by this component.
-- Reference and current data windows still need to be selected for drift detection.
-- The connection to Yoseph's monitor has not been tested end to end.
-- Current validation checks structure and missing values, not all business rules.
+Outputs:
+- `data/snapshots/customer_m5.jsonl` — Retrieved records
+- `data/processed/customer_m5.parquet` — Processed features
+- `data/reports/customer_m5.json` — Processing report
+- `configs/trainer_m5.json` — Trainer preprocessing configuration
+
+3. Verify the dataset:
+
+```bash
+uv run --project src/data_processor python -c '
+import pandas as pd
+df = pd.read_parquet("data/processed/customer_m5.parquet")
+print("Rows:", len(df))
+print("Features:", len(df.columns))
+print("Missing:", int(df.isna().sum().sum()))
+'
+```
+
+Our verified result:
+- 363 rows
+- 1,672 features
+- 0 missing values
+
+The row count may change if Supabase data changes.
+
+## Tests
+
+Run all unit tests:
+
+```bash
+export PYTHONPATH="$PWD/src"
+uv run --project src/data_processor \
+  python -m unittest discover \
+  -s src/data_processor/testing -p "test_*.py" -v
+```
+
+Last tested result: 10/10 passed.
+
+## Reproducibility with DVC
+
+DVC tracks the snapshot and preprocessing stages.
+
+```bash
+export PYTHONPATH="$PWD/src"
+uv run --project src/data_processor dvc repro
+uv run --project src/data_processor dvc status
+```
+
+For a fresh clone, initialize DVC once if `.dvc/` is not present:
+
+```bash
+uv run --project src/data_processor dvc init
+```
+
+The current project has already been initialized.
+
+Note: DVC confirms the pipeline is reproducible from its declared inputs; querying a live Supabase table can produce different snapshots if its contents change.
+
+## Docker Demo
+
+Start Docker Desktop, then run:
+
+```bash
+docker compose -f docker-compose.dev.yml build
+docker compose -f docker-compose.dev.yml run --rm data-processor
+```
+
+The Docker demo processes three sample records into 1,672 features. It is not the live Supabase workflow.
+
+## Optional W&B Tracking
+
+Log into W&B, then rerun the preprocessing step with `--wandb`:
+
+```bash
+uv run --project src/data_processor wandb login
+```
+
+```bash
+uv run --project src/data_processor \
+  python -m data_processor.pipeline_cli preprocess \
+  --config configs/customer_m5.yaml \
+  --snapshot data/snapshots/customer_m5.jsonl \
+  --output data/processed/customer_m5.parquet \
+  --report data/reports/customer_m5.json \
+  --trainer-config configs/trainer_m5.json \
+  --wandb
+```
+
+Check the W&B project for the logged preprocessing run. Do not upload raw customer data unless approved.
+
+## GCS and Training Handoff
+
+The two main outputs needed by model training are:
+
+- `data/processed/customer_m5.parquet`
+- `configs/trainer_m5.json`
+
+`gcs_store.py` provides a GCS storage helper. GCS access needs valid Google Cloud credentials and a bucket with appropriate permissions.
+
+The trainer should use `preprocessor_builder.py` to build a transformer from the JSON config, fit it only on training data, and save the fitted transformer with the model.
+
+The processed M5 feature dataset does not by itself contain target labels for supervised training. The training team must supply aligned labels.
+
+## What Has Been Tested?
+
+- Supabase retrieval: passed
+- Data validation and preprocessing: passed
+- Unit tests: 10/10 passed
+- Parquet output: 363 × 1,672, no missing values
+- Trainer config generation: passed
+- DVC: passed
+- Docker integration demo: passed
+
+W&B logging, GCS handoff, and Vertex AI integration require their own integration checks.
+
+## Summary
+
+The Data Processor converts customer records into validated model features and creates a consistent preprocessing configuration. This makes the data easier to reuse for model monitoring and training without changing the original Supabase records.

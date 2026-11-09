@@ -1,0 +1,74 @@
+schema: '2.0'
+stages:
+  snapshot_m5:
+    cmd: python -m data_processor.pipeline_cli snapshot --config 
+      configs/customer_m5.yaml --output data/snapshots/m5.jsonl
+    deps:
+    - path: configs/customer_m5.yaml
+      hash: md5
+      md5: cd54791f02cd416678c43a42afee4333
+      size: 717
+    - path: src/data_processor/config.py
+      hash: md5
+      md5: 8493b1cf086289f87a35166eac6a7d42
+      size: 5372
+    - path: src/data_processor/pipeline_cli.py
+      hash: md5
+      md5: a52bbd0f6556ec7be26527335d321bc3
+      size: 2916
+    - path: src/data_processor/supabase_source.py
+      hash: md5
+      md5: 7c4d2f0c658647dddb7712aa9b239932
+      size: 2196
+    outs:
+    - path: data/snapshots/m5.jsonl
+      hash: md5
+      md5: d2b015a26f13b5b6ba25d5f1f599bf26
+      size: 16275717
+  preprocess_m5:
+    cmd: python -m data_processor.pipeline_cli preprocess --config 
+      configs/customer_m5.yaml --snapshot data/snapshots/m5.jsonl --output 
+      data/processed/m5.parquet --report data/reports/m5.json --trainer-config 
+      configs/generated/m5_trainer.json
+    deps:
+    - path: configs/customer_m5.yaml
+      hash: md5
+      md5: cd54791f02cd416678c43a42afee4333
+      size: 717
+    - path: data/snapshots/m5.jsonl
+      hash: md5
+      md5: d2b015a26f13b5b6ba25d5f1f599bf26
+      size: 16275717
+    - path: src/data_processor/config.py
+      hash: md5
+      md5: 8493b1cf086289f87a35166eac6a7d42
+      size: 5372
+    - path: src/data_processor/config_builder.py
+      hash: md5
+      md5: e023f323d3a576c0d09d8261e7596400
+      size: 1617
+    - path: src/data_processor/pipeline_cli.py
+      hash: md5
+      md5: a52bbd0f6556ec7be26527335d321bc3
+      size: 2916
+    - path: src/data_processor/preprocessing.py
+      hash: md5
+      md5: faf3181fab3584b4a84f8ac2d6fe264b
+      size: 3891
+    - path: src/data_processor/preprocessor_builder.py
+      hash: md5
+      md5: b3b06013398c0b20ee114de579030709
+      size: 1407
+    outs:
+    - path: configs/generated/m5_trainer.json
+      hash: md5
+      md5: 5885500e82e9297ca34839104a39a071
+      size: 39145
+    - path: data/processed/m5.parquet
+      hash: md5
+      md5: ad388847284a1c10cb20132f75520ec5
+      size: 1214249
+    - path: data/reports/m5.json
+      hash: md5
+      md5: 142bdcb9b04e5f43b413ce9dcf48e54a
+      size: 39130
