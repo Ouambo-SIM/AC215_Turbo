@@ -1,0 +1,25 @@
+stages:
+  snapshot_m5:
+    cmd: python -m data_processor.pipeline_cli snapshot --config configs/customer_m5.yaml --output data/snapshots/m5.jsonl
+    deps:
+      - configs/customer_m5.yaml
+      - src/data_processor/config.py
+      - src/data_processor/supabase_source.py
+      - src/data_processor/pipeline_cli.py
+    outs:
+      - data/snapshots/m5.jsonl
+  preprocess_m5:
+    cmd: python -m data_processor.pipeline_cli preprocess --config configs/customer_m5.yaml --snapshot data/snapshots/m5.jsonl --output data/processed/m5.parquet --report data/reports/m5.json --trainer-config configs/generated/m5_trainer.json
+    deps:
+      - configs/customer_m5.yaml
+      - data/snapshots/m5.jsonl
+      - src/data_processor/config.py
+      - src/data_processor/preprocessing.py
+      - src/data_processor/config_builder.py
+      - src/data_processor/preprocessor_builder.py
+      - src/data_processor/pipeline_cli.py
+    outs:
+      - data/processed/m5.parquet
+      - configs/generated/m5_trainer.json
+    metrics:
+      - data/reports/m5.json
