@@ -1,16 +1,16 @@
 import numpy as np
 import pandas as pd
-
+from agents import function_tool
 from scipy.stats import ks_2samp, wasserstein_distance, chi2_contingency
 
-
+@function_tool
 def detect_data_drift(
     reference: pd.DataFrame,
     current: pd.DataFrame,
     alpha: float = 0.05,
     categorical_columns=None,
     exclude_columns=None,
-) -> pd.DataFrame:
+) -> str:
     """Compare shared features in reference and current datasets.
     Numeric and categorical features use statistical tests to identify distribution changes.
     Input:
@@ -105,4 +105,4 @@ def detect_data_drift(
                 "drift_detected": p_value < alpha,
             })
 
-    return pd.DataFrame(results)
+    return ''.join(results)  
