@@ -1,8 +1,10 @@
-from dataclasses import dataclass, field
+from uuid import uuid4
+
+from ..schemas.monitoring_context_spec import MonitoringContext
 from agents import function_tool,RunContextWrapper
 from pathlib import Path
 import joblib
-from ..schemas.agent_decision import ExperimentSpec, HyperparameterSearch
+from ..schemas.experiment_spec import ExperimentSpec, HyperparameterSearch
 import pandas as pd
 from .trainer import train_regression
 from datetime import datetime
@@ -14,11 +16,6 @@ def save_result(experiment_id, result):
     joblib.dump(result, path / "training_result.joblib")
 
     return str(path)
-    
-@dataclass
-class MonitoringContext:
-    data: pd.DataFrame
-    training_results: dict = field(default_factory=dict)
 
 # @function_tool
 # def run_experiment(config: ExperimentConfig) -> dict:
@@ -55,12 +52,14 @@ Compare the measured results against the production baseline before
 recommending deployment.
 """
     # validated_config = validate_experiment_config(spec)
-    result = train_regression(spec)
-    print(result.metrics)
-
+   
     timestamp = datetime.now().strftime("%Y%m%d%H%M")
     print(timestamp)
-    experiment_id = f"exp_001_{timestamp}"
+    # Generate a unique ID for this experiment
+    experiment_id = f"{timestamp}_{uuid4().hex[:12]}"
+
+    # Execute training
+    result = train_regression(spec, ctx.context.data)
 
     # Persist to disk
     print(f"Saving experiment result to artifacts/{experiment_id}/training_result.joblib")
@@ -112,4 +111,4 @@ if main := __name__ == "__main__":
             result = run_experiment(ctx, spec)
             print("Experiment result:", result)
 
-agent_run_experiment = function_tool(run_experiment)
+run_experiment = function_tool(run_experiment)

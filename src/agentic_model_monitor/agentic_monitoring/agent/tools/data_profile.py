@@ -1,15 +1,12 @@
 """Agents SDK tools over pandas data. DataFrames stay in Python closures."""
 import json
-import pandas as pd
-from .raw_data import get_supabase_data
-from agents import function_tool
-
-
+from ..schemas.monitoring_context_spec import MonitoringContext
+from agents import function_tool,RunContextWrapper
 
 @function_tool
-def data_profile() -> str:
+def data_profile(ctx: RunContextWrapper[MonitoringContext]) -> str:
     """Summarize incoming transformed features, types and missing values."""
-    df = get_supabase_data()
+    df = ctx.context.data
     result = {
         "rows": len(df),
         "columns": list(df.columns),

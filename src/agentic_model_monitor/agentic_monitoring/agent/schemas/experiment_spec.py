@@ -1,6 +1,11 @@
 from typing import Literal
 from pydantic import BaseModel, Field
 
+class MetricComparison(BaseModel):
+    metric: str
+    baseline: float
+    candidate: float
+    improvement_pct: float | None = None
 
 class FeatureTransformation(BaseModel):
     source_feature: str = Field(
@@ -95,3 +100,12 @@ class ExperimentSpec(BaseModel):
             "is reused by Experiment C."
         )
     )
+
+class ExperimentSummary(BaseModel):
+    experiment_id: str
+    experiment: ExperimentSpec
+    summary: str
+    metric_comparison: list[MetricComparison] = Field(
+        default_factory=list
+    )
+    artifact_ref: str | None = None

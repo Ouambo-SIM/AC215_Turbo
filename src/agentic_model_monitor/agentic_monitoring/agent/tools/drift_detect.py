@@ -1,6 +1,7 @@
 import numpy as np
 import pandas as pd
-from agents import function_tool
+from agents import function_tool,RunContextWrapper
+from ..schemas.monitoring_context_spec import MonitoringContext
 from scipy.stats import ks_2samp, wasserstein_distance, chi2_contingency
 from .raw_data import get_supabase_data
 
@@ -12,8 +13,10 @@ def split_data(data: pd.DataFrame, current_size: int = 30) -> tuple[pd.DataFrame
     
 @function_tool
 def detect_data_drift(
+    ctx: RunContextWrapper[MonitoringContext],
     alpha: float = 0.05,
     selected_features: list[str] | None = None
+    
 ) -> str:
     """Detect changes in input feature distributions between historical
 reference data and the most recent observations.
@@ -26,7 +29,7 @@ features.
 Returns per-feature statistical evidence, p-values, and drift decisions.
 Statistical significance alone does not establish operational impact.
 """
-    data = get_supabase_data()
+    data = ctx.context.data
     reference_df, current_df = split_data(data)
 
     results = []
@@ -107,6 +110,7 @@ Statistical significance alone does not establish operational impact.
 
 @function_tool
 def detect_model_degradation(
+    ctx: RunContextWrapper[MonitoringContext],
     degradation_threshold: float = 0.15,
     alpha: float = 0.05,
     min_samples: int = 30,
@@ -127,7 +131,7 @@ A residual distribution change is not definitive proof of concept drift.
 """
     target_col: str = "Sales_Quantity_lag1"
     prediction_col: str = "prediction"
-    data = get_supabase_data()
+    data = ctx.context.data
     reference_df, current_df = split_data(data)
 
     def calculate_metrics(df):

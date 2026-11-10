@@ -1,6 +1,6 @@
 import numpy as np
 import pandas as pd
-from ..schemas.agent_decision import TrainingResult
+from ..schemas.training_result_spec import TrainingResult
 
 def predict_regression(
     result: TrainingResult,

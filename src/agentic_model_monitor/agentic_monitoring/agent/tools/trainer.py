@@ -16,11 +16,11 @@ from .raw_data import get_supabase_data
 from ..schemas.training_result_spec import TrainingResult
 
 
-def train_regression(spec: ExperimentSpec, n_folds=7):
+def train_regression(spec: ExperimentSpec,data: pd.DataFrame, n_folds=7):
     """Train next-day regression with time-series cross-validation."""
 
     # 1. Load data with pre-calculated lags
-    df = get_supabase_data().copy()
+    df = data.copy()
 
     date_col = "created_at"
     target_col = "Sales_Quantity_lag1"

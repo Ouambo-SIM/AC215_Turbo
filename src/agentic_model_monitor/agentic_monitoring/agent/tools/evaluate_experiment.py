@@ -2,7 +2,7 @@ from .raw_data import get_supabase_data
 from agents import function_tool
 import joblib
 from pathlib import Path
-from ..schemas.agent_decision import TrainingResult
+from ..schemas.training_result_spec import TrainingResult
 import numpy as np
 import pandas as pd
 from sklearn.metrics import mean_absolute_error
@@ -62,11 +62,11 @@ def compare_models(
     return {
         "baseline": baseline_metrics,
         "candidate": candidate_metrics,
-        "improvement_pct": improvement,
-        "candidate_better": (
-            candidate_metrics["mae"] < baseline_metrics["mae"]
-            and candidate_metrics["wape"] < baseline_metrics["wape"]
-        ),
+        "improvement_pct": improvement
+        # "candidate_better": (
+        #     candidate_metrics["mae"] < baseline_metrics["mae"]
+        #     and candidate_metrics["wape"] < baseline_metrics["wape"]
+        # ),
     }
 
 
@@ -86,7 +86,7 @@ def evaluate_experiment(experiment_id: str, baseline_id: str = "production_lates
         candidate=candidate,
         data=data
     )
-agent_evaluate_experiment = function_tool(evaluate_experiment)
+
 
 import sys
 if main := __name__ == "__main__":
@@ -101,5 +101,5 @@ if main := __name__ == "__main__":
     else:
         print("Please provide an experiment ID to evaluate.")
 
-
+evaluate_experiment = function_tool(evaluate_experiment)
 

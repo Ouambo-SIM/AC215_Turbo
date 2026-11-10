@@ -1,20 +1,12 @@
 from typing import Literal
 from pydantic import BaseModel, Field
-from ..schemas.experiment_spec import ExperimentSpec
+from .experiment_spec import ExperimentSummary
 
 class Finding(BaseModel):
     category: str
     summary: str
     severity: Literal["info", "warning", "critical"] = "info"
     evidence_refs: list[str] = Field(default_factory=list)
-
-
-class MetricComparison(BaseModel):
-    metric: str
-    baseline: float
-    candidate: float
-    improvement_pct: float | None = None
-
 
 class PlotSpec(BaseModel):
     plot_type: Literal[
@@ -54,14 +46,9 @@ class AgentResponse(BaseModel):
     findings: list[Finding] = Field(default_factory=list)
 
     # Experiment details
-    experiment: ExperimentSpec | None = None
-    experiment_id: str | None = None
-    experiment_summary: str | None = None
-
-    # Measured evidence
-    metric_comparison: list[MetricComparison] = Field(
-        default_factory=list
-    )
+    experiments: list[ExperimentSummary] = Field(
+    default_factory=list
+)
 
     # Dashboard visualizations
     plots: list[PlotSpec] = Field(default_factory=list)

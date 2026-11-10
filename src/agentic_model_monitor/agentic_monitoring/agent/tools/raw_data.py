@@ -4,8 +4,8 @@ import json
 import re
 
 def get_supabase_data(
-SUPABASE_URL='https://zezfoedrdnqgvlrilvpk.supabase.co',
-SUPABASE_KEY='sb_secret_6ladlFCB7ulwfNcf2Ju_yA_kZEIiV5k',
+SUPABASE_URL,
+SUPABASE_KEY,
 p=56,
 date=None
 ):
