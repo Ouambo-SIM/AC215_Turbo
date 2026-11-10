@@ -6,7 +6,18 @@ readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
     "google-cloud-storage>=3.17.0",
+    "joblib>=1.6.0",
     "numpy>=2.5.4",
+    "openai-agents>=0.24.0",
     "pandas>=3.0.6",
+    "psycopg>=3.3.8",
+    "python-dotenv>=1.2.4",
+    "scikit-learn>=1.9.1",
     "scipy>=1.18.1",
+    "supabase>=2.34.1",
+]
+
+[dependency-groups]
+dev = [
+    "ipykernel>=7.4.0",
 ]

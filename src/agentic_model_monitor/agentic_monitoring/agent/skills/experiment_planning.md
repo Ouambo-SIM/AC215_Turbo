@@ -31,7 +31,7 @@ Before planning or executing experiments, call `get_experiment_policy()`.
 - **Starting features:** Preserve production features by default.
 - **EDA:** Call `analyze_features()` to investigate multicollinearity, feature correlations, and relationships with the target.
 - **Feature removal:** Identify potentially redundant features using EDA. Test whether removing them improves performance; do not remove features solely because they are correlated.
-- **Additional lags:** Select lag features within the policy's allowable range, ensuring they are available at prediction time.
+- **Additional lags:** Select lag features within the policy's allowable range, provided that they are already part of the input data.
 - **Transformations:** Add squared, logarithmic, or other policy-approved transformations when justified by EDA.
 - **Experiment design:** Test a limited number of evidence-based modifications rather than exhaustive combinations.
 - **Training data:** Same window as Experiment A.

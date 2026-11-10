@@ -44,11 +44,6 @@ def get_experiment_policy() -> dict:
             }
         },
 
-        "production_features": [
-            "lag_1", "lag_2", "lag_7",
-            "price", "promotion"
-        ],
-
         "feature_engineering": {
             "preserve_production_features_by_default": True,
             "allow_feature_removal": True,
@@ -75,7 +70,7 @@ def get_experiment_policy() -> dict:
 
         "validation": {
             "strategy": "rolling_origin",
-            "forecast_horizon_days": 28,
+            "forecast_horizon_days": 1,
             "same_folds_for_all_experiments": True
         },
 

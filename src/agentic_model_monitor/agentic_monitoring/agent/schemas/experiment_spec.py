@@ -1,12 +1,5 @@
-
 from typing import Literal
 from pydantic import BaseModel, Field
-
-
-class Finding(BaseModel):
-    category: str
-    summary: str
-    evidence_refs: list[str] = Field(default_factory=list)
 
 
 class FeatureTransformation(BaseModel):
@@ -80,7 +73,7 @@ class ExperimentSpec(BaseModel):
         "rolling_origin"
     ] = "rolling_origin"
 
-    forecast_horizon_days: Literal[28] = 28
+    forecast_horizon_days: Literal[1] = 1
 
     # Hyperparameter tuning
     hyperparameter_search: HyperparameterSearch = Field(
@@ -102,28 +95,3 @@ class ExperimentSpec(BaseModel):
             "is reused by Experiment C."
         )
     )
-
-
-
-class AgentDecision(BaseModel):
-    incident_id: str
-    model_version: str
-
-    decision: Literal[
-        "NO_ACTION",
-        "CONTINUE_MONITORING",
-        "REPAIR_DATA",
-        "RUN_EXPERIMENT",
-        "REQUEST_HUMAN_REVIEW",
-        "ESCALATE"
-    ]
-
-    findings: list[Finding] = Field(default_factory=list)
-
-    evidence_refs: list[str] = Field(default_factory=list)
-
-    experiment: ExperimentSpec | None = None
-
-    report: str
-
-    requires_approval: bool = False
