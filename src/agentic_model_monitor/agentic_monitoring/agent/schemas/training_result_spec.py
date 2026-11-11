@@ -4,8 +4,8 @@ from sklearn.pipeline import Pipeline
 @dataclass
 class TrainingResult:
     model: Pipeline
-    metrics: dict
+    metrics: dict 
     folds: pd.DataFrame
     selected_alpha: float | None
     feature_columns: list[str]
-    transformations: list
+    transformations: list 

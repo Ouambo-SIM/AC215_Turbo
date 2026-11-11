@@ -1,7 +1,7 @@
 import pandas as pd
 from sklearn.preprocessing import StandardScaler, MinMaxScaler, RobustScaler
 
-def make_training_set(data, target_col="Sales_Quantity_lag1"):
+def make_training_set(data, target_col="sales_quantity"):
     if target_col not in data.columns:
         raise KeyError(f"Target column {target_col!r} not found")
 

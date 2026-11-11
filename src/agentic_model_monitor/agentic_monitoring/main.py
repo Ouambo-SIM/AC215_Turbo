@@ -26,7 +26,7 @@ def main():
 
     model_info = {
         "model_name": "retail_forecasting",
-        "model_version": "production_v1",
+        "model_version": "production_latest",
         "model_family": "linear_regression",
     }
 

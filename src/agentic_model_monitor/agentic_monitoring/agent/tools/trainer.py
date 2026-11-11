@@ -23,7 +23,7 @@ def train_regression(spec: ExperimentSpec,data: pd.DataFrame, n_folds=7):
     df = data.copy()
 
     date_col = "created_at"
-    target_col = "Sales_Quantity_lag1"
+    target_col = "sales_quantity"
 
     df[date_col] = pd.to_datetime(df[date_col])
     df = df.sort_values(date_col).reset_index(drop=True)

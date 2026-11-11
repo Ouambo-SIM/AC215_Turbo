@@ -1,5 +1,10 @@
 from uuid import uuid4
 
+from ..schemas.memory_spec import IncidentMemory
+
+from .save_memory import save_memory
+from .session_memory import update_stage
+
 from ..schemas.monitoring_context_spec import MonitoringContext
 from agents import function_tool,RunContextWrapper
 from pathlib import Path
@@ -8,9 +13,9 @@ from ..schemas.experiment_spec import ExperimentSpec, HyperparameterSearch
 import pandas as pd
 from .trainer import train_regression
 from datetime import datetime
-def save_result(experiment_id, result):
-    ROOT = Path(__file__).parent
-    path = ROOT / "artifacts" / experiment_id
+def save_result(experiment_id, incident_id, result):
+    ROOT = Path(__file__).parent.parent.parent.parent
+    path = ROOT / "artifacts" / incident_id / experiment_id
     path.mkdir(parents=True, exist_ok=True)
 
     joblib.dump(result, path / "training_result.joblib")
@@ -51,23 +56,50 @@ Do not interpret experiment execution as successful model improvement.
 Compare the measured results against the production baseline before
 recommending deployment.
 """
-    # validated_config = validate_experiment_config(spec)
-   
+    # 1. Experiment starts
     timestamp = datetime.now().strftime("%Y%m%d%H%M")
     print(timestamp)
     # Generate a unique ID for this experiment
     experiment_id = f"{timestamp}_{uuid4().hex[:12]}"
-
+    update_stage(
+        memory=ctx.context.memory,
+        stage="experiment",
+        run_id=experiment_id,
+        status="STARTED",
+        message="Starting same-model retraining",
+    )
+    save_memory(ctx.context.memory)
+    # validated_config = validate_experiment_config(spec)
+   
+    # 2. Experiment progresses
+    update_stage(
+        memory=ctx.context.memory,
+        stage="experiment",
+        run_id=experiment_id,
+        status="IN_PROGRESS",
+        message="Training model",
+    )
+    save_memory(ctx.context.memory)
     # Execute training
     result = train_regression(spec, ctx.context.data)
 
     # Persist to disk
     print(f"Saving experiment result to artifacts/{experiment_id}/training_result.joblib")
-    artifact_path = save_result(experiment_id, result)
+    artifact_path = save_result(experiment_id, ctx.context.incident, result)
 
     # Also keep in memory for this run
     ctx.context.training_results[experiment_id] = result
 
+    # 3. Experiment completes
+    update_stage(
+        memory=ctx.context.memory,
+        stage="experiment",
+        run_id=experiment_id,
+        status="COMPLETED",
+        message="Training completed",
+        result={"artifact_path": artifact_path, "metrics": result.metrics},
+    )
+    save_memory(ctx.context.memory)
     # Return only summary to LLM
     return {
         "experiment_id": experiment_id,
@@ -87,11 +119,11 @@ if main := __name__ == "__main__":
                     "Retraining the production linear regression model using "
                     "recent sales data will reduce MAE and WAPE."
                 ),
-                baseline_model="production_v1",
+                baseline_model="production_latest",
                 model_family="linear_regression",
                 features=[
                     'wday', 'month', 'event_name_1', 'event_type_1', 'event_name_2',
-                    'event_type_2', 'sell_price', 'day_of_month', 
+                    'event_type_2', 'sell_price','sales_quantity', 'day_of_month', 
                     'sell_price_lag1', 'Sales_Quantity_lag1', 'sell_price_lag2',
                     'Sales_Quantity_lag2'
                 ],
@@ -106,8 +138,11 @@ if main := __name__ == "__main__":
                 evidence_refs=["model_degradation_001"]
             )
             ctx = RunContextWrapper(
-                context=MonitoringContext(data=pd.DataFrame())
-            )
+                context=MonitoringContext(data=pd.DataFrame(), incident="1234",
+                                                        memory=IncidentMemory(
+                                                        incident_id="1234",
+                                                        model_version="production_latest",
+                                                    )))
             result = run_experiment(ctx, spec)
             print("Experiment result:", result)
 

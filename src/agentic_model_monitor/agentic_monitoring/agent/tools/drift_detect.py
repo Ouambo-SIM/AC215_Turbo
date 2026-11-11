@@ -14,7 +14,7 @@ def split_data(data: pd.DataFrame, current_size: int = 30) -> tuple[pd.DataFrame
 @function_tool
 def detect_data_drift(
     ctx: RunContextWrapper[MonitoringContext],
-    alpha: float = 0.05,
+    # data: pd.DataFrame,
     selected_features: list[str] | None = None
     
 ) -> str:
@@ -29,9 +29,9 @@ features.
 Returns per-feature statistical evidence, p-values, and drift decisions.
 Statistical significance alone does not establish operational impact.
 """
+    alpha: float = 0.05,
     data = ctx.context.data
     reference_df, current_df = split_data(data)
-
     results = []
     columns = data.columns
     for col in sorted(selected_features) if selected_features else sorted(columns):
@@ -105,12 +105,13 @@ Statistical significance alone does not establish operational impact.
                 "drift_detected": p_value < alpha,
             })
 
-    return ''.join(results)  
+    return results
 
 
 @function_tool
 def detect_model_degradation(
     ctx: RunContextWrapper[MonitoringContext],
+    # data: pd.DataFrame,
     degradation_threshold: float = 0.15,
     alpha: float = 0.05,
     min_samples: int = 30,
@@ -130,7 +131,7 @@ Requires actual target values and corresponding predictions.
 A residual distribution change is not definitive proof of concept drift.
 """
     target_col: str = "Sales_Quantity_lag1"
-    prediction_col: str = "prediction"
+    prediction_col: str = "sales_quantity"
     data = ctx.context.data
     reference_df, current_df = split_data(data)
 

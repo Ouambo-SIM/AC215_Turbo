@@ -1,5 +1,6 @@
+from ..schemas.monitoring_context_spec import MonitoringContext
 from .raw_data import get_supabase_data
-from agents import function_tool
+from agents import function_tool,RunContextWrapper
 import joblib
 from pathlib import Path
 from ..schemas.training_result_spec import TrainingResult
@@ -8,10 +9,11 @@ import pandas as pd
 from sklearn.metrics import mean_absolute_error
 from .inference import predict_regression
 
-def load_experiment_results(experiment_id: str):
+def load_experiment_results(experiment_id: str,incident_id: str=None) -> TrainingResult:
     """Load the results of a completed experiment and its baseline."""
-    ROOT = Path(__file__).parent
-    path = ROOT / "artifacts" / experiment_id / "training_result.joblib"
+    ROOT = Path(__file__).parent.parent.parent.parent
+    folder = incident_id if incident_id else '' 
+    path = ROOT / "artifacts" / folder / experiment_id / "training_result.joblib"
     print(f"Loading experiment results from: {path}")
     try:
         result = joblib.load(path)
@@ -25,11 +27,10 @@ def compare_models(
     baseline: TrainingResult,
     candidate: TrainingResult,
     data: pd.DataFrame,
-    target_col: str = "Sales_Quantity_lag1",
 ) -> dict:
     """Compare baseline and candidate on identical evaluation data."""
 
-    actual = data[target_col].to_numpy()
+    actual = data["sales_quantity"].to_numpy()
 
     # Use each model's own feature configuration
     baseline_predictions = predict_regression(baseline, data)["prediction"].to_numpy()
@@ -71,16 +72,14 @@ def compare_models(
 
 
 
-def evaluate_experiment(experiment_id: str, baseline_id: str = "production_latest") -> dict:
+def evaluate_experiment(ctx: RunContextWrapper[MonitoringContext], experiment_id: str) -> dict:
     """Evaluate a completed experiment against its baseline."""
     # Load the results of the experiment and its baseline
-    baseline = load_experiment_results(baseline_id)
-    candidate = load_experiment_results(experiment_id)
+    baseline = load_experiment_results("production_latest")
+    candidate = load_experiment_results(experiment_id, ctx.context.incident)
     if baseline is None or candidate is None:
         return {"error": "Baseline or candidate results not found."}
-    data = get_supabase_data()  # Load the data used for evaluation
-    baseline_predictions = baseline.model.predict(data)
-    candidate_predictions = candidate.model.predict(data)
+    data = ctx.context.data
     return compare_models(
         baseline=baseline,
         candidate=candidate,
@@ -94,12 +93,13 @@ if main := __name__ == "__main__":
         debug = sys.argv[1]
         if debug == "debug":
             print("Running in debug mode. Using local data and skipping cloud job submission.")
-            experiment_id = sys.argv[2] if len(sys.argv) > 2 else "exp_001"
+            experiment_id = '202611110033_ae09bd04e325'
+            ctx = RunContextWrapper(MonitoringContext(data=None, incident="202611110033"))
             print(f"Evaluating experiment: {experiment_id}")
-            results = evaluate_experiment(experiment_id, experiment_id)
+            results = evaluate_experiment(ctx, experiment_id)
             print(results)
     else:
-        print("Please provide an experiment ID to evaluate.")
+        print("Please run it in debug mode with 'debug' argument to evaluate a specific experiment.")
 
 evaluate_experiment = function_tool(evaluate_experiment)
 

@@ -1,64 +1,132 @@
 # Agentic Model Monitor
 
-## Description
+This directory contains a retail-forecast monitoring and experiment workflow. An OpenAI Agents SDK agent inspects sales data, invokes registered diagnostics, and can train and compare a candidate regression model. Its final recommendation is structured data; the agent does not deploy models.
 
-The Agentic Model Monitor checks whether incoming tabular data has shifted from a reference dataset. It compares features shared by the reference and current DataFrames, using statistical tests appropriate for numeric and categorical data, and reports feature-level statistics and drift decisions.
+## What is in this directory
 
-The current example generates synthetic datasets with deliberate distribution changes so the monitoring workflow can be demonstrated without a connected production data source. Results are uploaded as CSV metrics to Google Cloud Storage using a service-account credential file. The design will be connected to real feature data and extended with additional drift analyses.
+| Path | Purpose |
+|---|---|
+| [`agentic_monitoring/main.py`](agentic_monitoring/main.py) | Command-line entry point: checks runtime credentials, creates an incident, runs the agent, and writes the final response JSON. |
+| [`agentic_monitoring/agent/monitoring_agent.py`](agentic_monitoring/agent/monitoring_agent.py) | Loads the system prompt and skill documents, configures the SDK agent and tools, fetches data, and runs an investigation with shared context. |
+| [`agentic_monitoring/agent/prompts/system_prompt.md`](agentic_monitoring/agent/prompts/system_prompt.md) | Defines the agent's role, evidence requirements, workflow expectations, and safety boundaries. |
+| [`agentic_monitoring/agent/skills/`](agentic_monitoring/agent/skills/) | Markdown guidance for incident decisions, drift investigation, experiment planning/evaluation, and incident retrieval. These are instructions for the agent, not Python tool implementations. |
+| [`agentic_monitoring/agent/schemas/`](agentic_monitoring/agent/schemas/) | Pydantic and dataclass definitions for agent output, experiment specifications, monitoring context, workflow memory, and trained results. |
+| [`agentic_monitoring/agent/tools/`](agentic_monitoring/agent/tools/) | Data access, diagnostics, EDA, experiment training/evaluation, memory, and the callable-tool registry. |
+| [`Analysis.ipynb`](Analysis.ipynb) | Exploratory notebook for inspecting and prototyping the data workflow. |
+| [`utilities.py`](utilities.py) | Synchronous Google Cloud Storage helper for uploading and downloading files and uploading DataFrames as CSV. |
+| [`pyproject.toml`](pyproject.toml) | Python project metadata and runtime dependencies. |
+| [`Dockerfile`](Dockerfile) and [`docker-shell.sh`](docker-shell.sh) | Container image and a convenience script for starting an interactive development shell. |
+| `artifacts/` | Runtime output location for incident responses, memory snapshots, experiments, and model artifacts. |
 
-## Python files
+## Investigation flow
 
-- [main.py](main.py): Runs the sample monitoring workflow, generates synthetic reference/current data, invokes drift detection, and uploads the results to Google Cloud Storage.
-- [tools.py](tools.py): Implements feature-level drift checks, using a Kolmogorov–Smirnov test and Wasserstein distance for numeric features and a chi-square test for categorical features.
-- [utilities.py](utilities.py): Provides a Google Cloud Storage helper for uploading local files, downloading bucket objects, and uploading metrics as CSV.
+```mermaid
+flowchart TD
+    A["Run agentic_monitoring.main"] --> B["Read SUPABASE_URL and SUPABASE_KEY"]
+    B --> C["MonitoringAgent.investigate"]
+    C --> D["Fetch sales_records from Supabase"]
+    D --> E["Expand selected sales and price lags"]
+    E --> F["Create MonitoringContext"]
+    F --> G["SDK agent: prompt + skills + registered tools"]
+    G --> H["Profile data"]
+    G --> I["Check feature drift"]
+    G --> J["Check model degradation when actuals and predictions exist"]
+    G --> K["Run EDA or request an experiment when justified"]
+    H --> L["Structured AgentResponse"]
+    I --> L
+    J --> L
+    K --> L
+    L --> M["artifacts/<incident_id>/agent_decision.json"]
+```
 
-## Overview
-- Reads `GS_BUCKET` from the environment and creates synthetic `reference`/`current` datasets.
-- Computes drift for shared columns using numeric and categorical tests.
-- Returns a pandas DataFrame and prints it to stdout; bucket upload is intended via GCS helper.
+The entry point creates an incident ID with minute-level timestamp precision and supplies the production model metadata. `get_supabase_data` reads up to 1,000 rows from the `public.sales_records` table and expands up to 56 sales/price lag fields by default. The loaded DataFrame and an initially empty `IncidentMemory` are shared with tools through `MonitoringContext`.
 
-## Architecture and data flow
+The registered diagnostics include a data profile, feature-distribution drift tests, model-performance comparison, and feature EDA. Feature drift sorts the data by `created_at` and compares the most recent 30 rows with earlier rows: numerical columns use a Kolmogorov–Smirnov test and Wasserstein distance, while categorical columns use a chi-square test. Statistical significance is evidence of distribution change, not by itself a reason to retrain. Model degradation expects actual values and corresponding predictions, and reports MAE, WAPE, bias, and residual-distribution test results.
+
+The agent response uses the `AgentResponse` schema: an executive summary, findings, experiment summaries, optional plot specifications, a recommendation, and evidence references. Tool availability is determined by [`tool_registry.py`](agentic_monitoring/agent/tools/tool_registry.py); instructions in prompts and skills do not make unregistered operations executable.
+
+## Experiment and evaluation flow
+
 ```mermaid
 flowchart LR
-A[reference DataFrame] --> B[main.py]
-C[current DataFrame] --> B
-B --> D[detect_data_drift]
-D --> E[KS + Wasserstein]
-D --> F[Chi-square]
-E --> G[results DataFrame]
-F --> G
-G --> H[stdout]
-G --> I[GCS bucket]
+    A["Monitoring evidence"] --> B["get_experiment_policy"]
+    B --> C["ExperimentSpec"]
+    C --> D["run_experiment"]
+    D --> E["train_regression"]
+    E --> F["TimeSeriesSplit validation"]
+    F --> G["Best candidate pipeline + metrics"]
+    G --> H["Save under artifacts/<incident>/<experiment_id>/"]
+    G --> I["evaluate_experiment"]
+    I --> J["Compare with production_latest baseline"]
+    J --> K["Measured comparison for agent recommendation"]
+    K --> L["Human approval required before deployment"]
 ```
 
-## Core logic
-`detect_data_drift` in [tools.py](tools.py) first selects columns present in both datasets, excluding any columns the caller asked it to ignore. It removes missing values before analysis and also removes non-finite values from numeric features. Features with too few valid observations are skipped.
+`ExperimentSpec` constrains the experiment type, features, approved transformations, training window, validation strategy, and tuning budget. Training sorts rows by `created_at`, prepares numerical and categorical columns in a scikit-learn pipeline, and uses rolling time-series splits to measure MAE, WAPE, and bias. The selected model is fit on the latest training window and retained as a `TrainingResult`.
 
-- For numeric features, the function applies the two-sample Kolmogorov–Smirnov test to evaluate whether the reference and current distributions differ. It also calculates the Wasserstein distance to describe the size of the distribution shift. Drift is flagged when the test's p-value is below the configured significance threshold, which defaults to `0.05`.
-- For categorical features, the function counts the occurrences of each category in both datasets and arranges those counts into a contingency table. A chi-square test evaluates whether the category proportions differ, and the same p-value threshold determines whether drift is flagged. Features with only one category across both datasets are skipped because they cannot be compared meaningfully.
+`run_experiment` stores the candidate pipeline as `artifacts/<incident_id>/<experiment_id>/training_result.joblib` and records experiment progress in incident memory. `evaluate_experiment` loads the `production_latest` baseline and candidate, predicts on the current context data, and returns their metric comparison. The configured policy requires a human approval step for deployment; training completion alone is not evidence that a candidate is better.
 
-The function returns one result row per analyzed feature, including the feature type, test statistic, p-value, numeric Wasserstein distance where applicable, and drift decision. `gs_bucket_sync` in [utilities.py](utilities.py) initializes a Google Cloud Storage client from a service-account JSON file and can upload the results as CSV content.
+## Code reference
 
-## Execution workflow
-1. `main.py` reads `GS_BUCKET`.
-2. Synthetic reference/current data are generated. In practical case, we would be reading features from a GCS bucket.
-3. `detect_data_drift(reference, current)` is called.
-4. A summary DataFrame is returned and printed.
-5. The script writes  results to GCS.
+### Agent and schemas
 
-## Current limitations
-- Drift detection needs broader statistical analysis, including additional tests and approaches for different data characteristics.
-- Model drift is not currently monitored by comparing model predictions with actual (ground-truth) outcomes.
-- The workflow still uses synthetic data; it needs integration with real data output from the `data_processor` unit.
+| Module | Responsibility |
+|---|---|
+| [`monitoring_agent.py`](agentic_monitoring/agent/monitoring_agent.py) | Assembles agent instructions from the system prompt and sorted skill files, binds registered tools, creates runtime context, and returns a validated agent response. |
+| [`schemas/agent_response_spec.py`](agentic_monitoring/agent/schemas/agent_response_spec.py) | Defines findings, plot references, recommendations, experiment summaries, and the final `AgentResponse`. |
+| [`schemas/experiment_spec.py`](agentic_monitoring/agent/schemas/experiment_spec.py) | Defines policy-shaped experiment requests, transformations, hyperparameter candidates, and experiment comparison summaries. |
+| [`schemas/memory_spec.py`](agentic_monitoring/agent/schemas/memory_spec.py) | Defines incident workflow stages, statuses, events, and run state. |
+| [`schemas/monitoring_context_spec.py`](agentic_monitoring/agent/schemas/monitoring_context_spec.py) | Carries the loaded DataFrame, incident ID, memory, and in-process training results to tools. |
+| [`schemas/training_result_spec.py`](agentic_monitoring/agent/schemas/training_result_spec.py) | Holds a fitted sklearn pipeline, validation metrics and folds, chosen alpha, feature order, and transformations. |
 
-## Docker / testing examples
+### Tools
+
+| Module | Responsibility |
+|---|---|
+| [`tools/tool_registry.py`](agentic_monitoring/agent/tools/tool_registry.py) | Lists the functions exposed to the SDK agent. |
+| [`tools/raw_data.py`](agentic_monitoring/agent/tools/raw_data.py) | Queries Supabase `sales_records`, parses lag-feature JSON, and appends selected sales/price lags to the returned DataFrame. |
+| [`tools/data_profile.py`](agentic_monitoring/agent/tools/data_profile.py) | Summarizes row/column counts, types, and missing values. |
+| [`tools/drift_detect.py`](agentic_monitoring/agent/tools/drift_detect.py) | Splits data by time and tests feature distribution changes; also compares reference and recent model errors when actual/prediction columns are present. |
+| [`tools/eda.py`](agentic_monitoring/agent/tools/eda.py) | Computes descriptive statistics, missingness, numeric correlations, target associations, and variance-inflation diagnostics. Reports evidence rather than automatically changing features. |
+| [`tools/configs.py`](agentic_monitoring/agent/tools/configs.py) | Returns approved experiment families, feature constraints, training/validation settings, trial limits, and acceptance policy. |
+| [`tools/run_experiment.py`](agentic_monitoring/agent/tools/run_experiment.py) | Tracks experiment stages, calls the trainer, retains the result in runtime context, and persists the candidate artifact. |
+| [`tools/trainer.py`](agentic_monitoring/agent/tools/trainer.py) | Applies requested feature transformations, builds preprocessing/model pipelines, performs time-series validation, selects hyperparameters, and fits the final model. |
+| [`tools/evaluate_experiment.py`](agentic_monitoring/agent/tools/evaluate_experiment.py) | Loads baseline and candidate results, predicts with each model on the supplied data, and computes MAE, WAPE, bias, and relative MAE/WAPE improvements. |
+| [`tools/inference.py`](agentic_monitoring/agent/tools/inference.py) | Applies the stored transformations and feature order before generating predictions from a `TrainingResult`. |
+| [`tools/training_data.py`](agentic_monitoring/agent/tools/training_data.py) | Provides a separate helper to build a dummy-encoded/scaled training set and return its scaler. |
+| [`tools/model_registry.py`](agentic_monitoring/agent/tools/model_registry.py) | Looks up metadata for a specified Weights & Biases model artifact. |
+| [`tools/read_memory.py`](agentic_monitoring/agent/tools/read_memory.py) | Exposes the current in-memory incident state as JSON-compatible data to the agent. |
+| [`tools/save_memory.py`](agentic_monitoring/agent/tools/save_memory.py) | Reads and writes incident memory JSON under the incident artifact directory; writes use a temporary file followed by replacement. |
+| [`tools/session_memory.py`](agentic_monitoring/agent/tools/session_memory.py) | Updates run status and event history, enforcing valid stage transitions. |
+
+### Prompt and skill documents
+
+| Document | Guidance |
+|---|---|
+| [`prompts/system_prompt.md`](agentic_monitoring/agent/prompts/system_prompt.md) | Role, required investigation discipline, evidence standards, experiment sequence, and decision constraints. |
+| [`skills/decision_policy.md`](agentic_monitoring/agent/skills/decision_policy.md) | When to recommend no action, continued monitoring, data repair, experimentation, human review, or escalation. |
+| [`skills/drift_investigation.md`](agentic_monitoring/agent/skills/drift_investigation.md) | Evidence-first ordering for profiling and investigating feature drift. |
+| [`skills/experiment_planning.md`](agentic_monitoring/agent/skills/experiment_planning.md) | Experiment policy and A → B → C planning/evaluation guidance. |
+| [`skills/experiment_evaluation.md`](agentic_monitoring/agent/skills/experiment_evaluation.md) | Comparability, metrics, acceptance, and reporting expectations. |
+| [`skills/incident_retrieval.md`](agentic_monitoring/agent/skills/incident_retrieval.md) | Guidance for treating prior incident information as context rather than proof of current conditions. |
+
+## Run locally
+
+From this directory, provide Supabase credentials through the environment and invoke the module:
+
 ```bash
-cd "/agentic_model_monitor"
-chmod +x docker-shell.sh
-./docker-shell.sh
+export SUPABASE_URL="<your Supabase project URL>"
+export SUPABASE_KEY="<your Supabase key>"
+uv run python -m agentic_monitoring.main
 ```
-This script builds the `drift_detector` image, exports `GS_BUCKET="ac215-final-project"`, and runs the container with `-v "$BASE_DIR/../../secrets:/app/secrets"`.
 
-```bash
-python3 main.py
-```
+The command writes and prints an `AgentResponse` JSON document under `artifacts/<incident_id>/`. Keep credentials outside source files, notebooks, and version control. The `docker-shell.sh` script is for launching an interactive container shell; ensure required runtime environment variables are passed when running the application in a container.
+
+## Current implementation boundaries
+
+- The Supabase query is limited to 1,000 rows; the lag expansion uses the first row with parsed lag data to determine available keys.
+- Drift findings are statistical signals and do not directly establish business impact or concept drift.
+- Experiment evaluation uses the current context data and requires a readable `production_latest` baseline artifact.
+- Incident memory starts as a new in-memory object for each invocation. The save/load helpers persist JSON, but the entry point does not restore prior memory automatically.
+- Several prompt/skill documents describe desired or future workflow operations. Only functions explicitly included in `MONITORING_TOOLS` are callable by the agent.
+- Candidate models are persisted for evaluation; deployment and promotion are outside this package's automated workflow.

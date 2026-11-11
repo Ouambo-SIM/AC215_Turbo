@@ -6,7 +6,7 @@ from agents import Agent, Runner
 from .schemas.agent_response_spec import AgentResponse
 from .schemas.monitoring_context_spec import MonitoringContext
 from .tools.raw_data import get_supabase_data
-
+from .schemas.memory_spec import IncidentMemory
 ROOT = Path(__file__).parent
 
 
@@ -46,16 +46,18 @@ class MonitoringAgent:
 
         # Load data once
         data = get_supabase_data(SUPABASE_URL, SUPABASE_KEY)
-
         # Shared context for agent tools
-        runtime_context = MonitoringContext(data=data)
-
+        runtime_context = MonitoringContext(data=data, incident=incident_id,
+                                            memory=IncidentMemory(
+                                            incident_id=incident_id,
+                                            model_version="production_latest",
+                                        ))
         # Information visible to the LLM
         incident_context = {
             "incident_id": incident_id,
             "model_info": model_info
         }
-
+        memory_snapshot = runtime_context.memory.model_dump_json(indent=2)
         result = Runner.run_sync(
             self.agent,
             (
@@ -64,8 +66,10 @@ class MonitoringAgent:
                 "Run and evaluate experiments when warranted. "
                 "Return a structured AgentResponse.\n"
                 + json.dumps(incident_context, default=str)
+                + "\n\nMemory snapshot:\n" 
+                + memory_snapshot
             ),
-            context=runtime_context,  # Changed
+            context=runtime_context,
             max_turns=self.max_tool_rounds + 2,
         )
 
