@@ -1,0 +1,41 @@
+# Runs the dashboard and the API together on your machine.
+#   cd src/frontend && docker compose up --build
+#   open http://localhost:8080
+#
+# Before the first run (same credential pattern as the team's training job):
+#   gcloud auth application-default login       # your Google login, used for the shared bucket
+#
+# Keys live outside the repo, in ../../../secrets/turbo.env:
+#   SUPABASE_URL=...
+#   SUPABASE_KEY=...
+#   OPENAI_API_KEY=...
+#   WANDB_API_KEY=...        # only if the agent uses W&B
+
+services:
+  turbo-api:
+    build:
+      context: ..                              # src/: reads the agent's code without changing it
+      dockerfile: frontend/Dockerfile.api      # the API image (agent + turbo_api.py)
+    env_file:
+      - ../../../secrets/turbo.env
+    environment:
+      GOOGLE_CLOUD_PROJECT: ac215-507918       # the team's GCP project
+      GS_BUCKET: ac215-final-project           # the team's shared bucket ("" = local only) - confirm with Franck
+      GCS_PREFIX: agentic_model_monitor/artifacts
+      GOOGLE_APPLICATION_CREDENTIALS: /app/adc.json
+    volumes:
+      # your gcloud login, read-only (same as the training job's docker-shell)
+      - ${HOME}/.config/gcloud/application_default_credentials.json:/app/adc.json:ro
+      - turbo-artifacts:/app/artifacts         # local working copy (the bucket is the source of truth)
+
+  frontend:
+    build: .
+    ports:
+      - "8080:80"
+    environment:
+      API_UPSTREAM: http://turbo-api:8080
+    depends_on:
+      - turbo-api
+
+volumes:
+  turbo-artifacts:
