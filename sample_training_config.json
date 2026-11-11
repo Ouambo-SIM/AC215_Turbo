@@ -24,7 +24,8 @@
     "model__max_iter": [10000]
   },
   "cv_splits": 4,
-
+  
+  "experiment_id": "franck_is_great!_1000",
   "output_prefix": "training-runs",
   "wandb_project": "forecasting-monitoring"
 }

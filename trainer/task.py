@@ -482,6 +482,7 @@ class TrainingConfig(BaseModel):
 
 class RunConfig(TrainingConfig):
     data_uri: str
+    experiment_id :str | None
     target_column: str
     time_column: str | None = None
 
@@ -578,13 +579,15 @@ def run_training(
     output_prefix,
     wandb_project,
     XGBoost=False,
-    tiseries_n_splits=4
+    tiseries_n_splits=4,
+    experiment_id=None
                             ):
     
-    run_id = uuid4().hex
+    run_id = experiment_id or uuid4().hex
 
     with wandb.init(
         project=wandb_project,
+        id= run_id,
         name=run_id,
         config={
             "algorithm": type(ML_algo).__name__,
@@ -618,6 +621,7 @@ def run_training(
         run.summary["train_rmse"] = results["train_rmse"]
         run.summary["best_cv_rmse"] = results["best_cv_rmse"]
         run.summary["best_test_rmse"] = results["test_rmse"]
+        #run.exeriment_id
 
         # 4. Record the cross-validation results
         cv_results = results["cv_results"]
@@ -640,7 +644,7 @@ def run_training(
         })
 
         # Model upload to gcp is happening here 
-        output_path = f"{output_prefix.strip('/')}/{run_id}/model.joblib"
+        output_path = f"{output_prefix.strip('/')}/{run_id}/model.joblib"  
 
         with TemporaryDirectory() as temp_dir:
             local_model_path = Path(temp_dir) / "model.joblib"
@@ -720,10 +724,11 @@ def main():
         ML_algo=ML_algo,
         param_grid=config.param_grid,
         bucket_name="training_request_bucket",
-        output_prefix=config.output_prefix,
-        wandb_project=config.wandb_project,
+        output_prefix="training-runs",
+        wandb_project="forecasting-monitoring",
         XGBoost=is_xgboost,
-        tiseries_n_splits=config.cv_splits
+        tiseries_n_splits=config.cv_splits,
+        experiment_id= config.experiment_id
     )
 
     print("Training completed")
@@ -737,15 +742,3 @@ if __name__ == "__main__":
     main()
 
 
-# TEMPORARY BELOW
-#if __name__ == "__main__":
-#   X, y = load_data_from_gcs(
-#        bucket_name="training_request_bucket",    
-#        file_path="data/sample_data.csv",
-#        target_column="sales_quantity",        ## to make dynamic later
-#        time_column= None     # sorts the data by the time_column
-#    )
-
- #   print("X shape:", X.shape)
- #   print("y shape:", y.shape)
- #   print(X.head())

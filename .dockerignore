@@ -1,0 +1,11 @@
+.git
+.venv
+__pycache__
+*.pyc
+.env
+secrets/
+data/
+*.joblib
+wandb/
+orchestration/
+utilities/
