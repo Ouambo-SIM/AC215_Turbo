@@ -3,6 +3,8 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
+from .agent.tools.utilities import GSBucketSync
+
 from .agent.monitoring_agent import MonitoringAgent
 from .agent.tools.tool_registry import MONITORING_TOOLS as tools
 
@@ -10,7 +12,8 @@ from .agent.tools.tool_registry import MONITORING_TOOLS as tools
 def main():
 
     SUPABASE_URL= os.environ.get("SUPABASE_URL")
-    SUPABASE_KEY= os.environ.get("SUPABASE_KEY")
+    SUPABASE_KEY= os.environ.get("SUPABASE_SERVICE_ROLE_KEY")
+
     if not SUPABASE_URL or not SUPABASE_KEY:
         print("Please provide SUPABASE_URL and SUPABASE_KEY as environment variables.")
         sys.exit(1)
@@ -39,16 +42,20 @@ def main():
     )
 
     # 4. Save final AgentDecision
-    output_dir = Path("artifacts") / incident_id
-    output_dir.mkdir(parents=True, exist_ok=True)
-
-    output_path = output_dir / "agent_decision.json"
-
-    output_path.write_text(
-        decision.model_dump_json(indent=2),
-        encoding="utf-8",
+    
+    gcs = GSBucketSync(
+        bucket_name=os.environ["GCS_BUCKET_NAME"]
+            ,secret_path='secrets',
+            key_file_name=os.environ.get("KEY_FILE_NAME")
     )
 
+    bucket_path = f"artifacts/{incident_id}/decisions/agent_decision.json"
+
+    gcs.write_json_to_bucket(
+        data=decision.model_dump(mode="json"),
+        bucket_path=bucket_path,
+        overwrite=True,
+    )
     # 5. Print result
     print(decision.model_dump_json(indent=2))
 

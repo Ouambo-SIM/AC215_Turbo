@@ -18,10 +18,8 @@ date=None
             .limit(1000)
             .execute()
         )
-
     print("Count:", response.count)
     df = pd.DataFrame(response.data)
-
     #flatten the lag_features_parsed column
     def parse_json_value(value):
         if pd.isna(value):

@@ -32,4 +32,4 @@ RUN uv sync
 COPY . ./
 #enteract with the container
 ENTRYPOINT ["/bin/bash"]
-CMD ["-c", "source .venv/bin/activate && exec bash"] 
+CMD ["-c", "source .venv/bin/activate && source secrets/dev_env.txt && exec bash"] 

@@ -1,23 +1,38 @@
-from pathlib import Path
+
+import os
+
 from ..schemas.memory_spec import IncidentMemory
+from .utilities import GSBucketSync
 
 
-def save_memory(memory: IncidentMemory):
-    ROOT = Path(__file__).parent.parent.parent.parent
-    path = ROOT / "artifacts" / memory.incident_id / "memory.json"
-    path.parent.mkdir(parents=True, exist_ok=True)
+gcs = GSBucketSync(
+    bucket_name=os.environ["GCS_BUCKET_NAME"]
+        ,secret_path='secrets',
+        key_file_name=os.environ.get("KEY_FILE_NAME")
+)
 
-    temp_path = path.with_suffix(".tmp")
-    temp_path.write_text(
-        memory.model_dump_json(indent=2),
-        encoding="utf-8",
+
+def save_memory(memory: IncidentMemory) -> str:
+    """Persist incident memory to GCS."""
+
+    bucket_path = (
+        f"artifacts/{memory.incident_id}/memory.json"
     )
-    temp_path.replace(path)
+
+    gcs_uri = gcs.write_json_to_bucket(
+        data=memory.model_dump(mode="json"),
+        bucket_path=bucket_path,
+        overwrite=True,
+    )
+
+    return gcs_uri
 
 
 def load_memory(incident_id: str) -> IncidentMemory:
-    ROOT = Path(__file__).parent.parent.parent.parent
-    path = ROOT / "artifacts" / incident_id / "memory.json"
-    return IncidentMemory.model_validate_json(
-        path.read_text(encoding="utf-8")
-    )
+    """Load incident memory from GCS."""
+
+    bucket_path = f"artifacts/{incident_id}/memory.json"
+
+    data = gcs.read_json_from_bucket(bucket_path)
+
+    return IncidentMemory.model_validate(data)

@@ -1,10 +1,7 @@
 from uuid import uuid4
-
 from ..schemas.memory_spec import IncidentMemory
-
 from .save_memory import save_memory
 from .session_memory import update_stage
-
 from ..schemas.monitoring_context_spec import MonitoringContext
 from agents import function_tool,RunContextWrapper
 from pathlib import Path
@@ -13,14 +10,7 @@ from ..schemas.experiment_spec import ExperimentSpec, HyperparameterSearch
 import pandas as pd
 from .trainer import train_regression
 from datetime import datetime
-def save_result(experiment_id, incident_id, result):
-    ROOT = Path(__file__).parent.parent.parent.parent
-    path = ROOT / "artifacts" / incident_id / experiment_id
-    path.mkdir(parents=True, exist_ok=True)
-
-    joblib.dump(result, path / "training_result.joblib")
-
-    return str(path)
+from .save_training_result import save_result
 
 # @function_tool
 # def run_experiment(config: ExperimentConfig) -> dict:
@@ -85,8 +75,8 @@ recommending deployment.
 
     # Persist to disk
     print(f"Saving experiment result to artifacts/{experiment_id}/training_result.joblib")
-    artifact_path = save_result(experiment_id, ctx.context.incident, result)
-
+    gcs_uri = save_result(experiment_id, ctx.context.incident, result)
+   
     # Also keep in memory for this run
     ctx.context.training_results[experiment_id] = result
 
@@ -97,13 +87,13 @@ recommending deployment.
         run_id=experiment_id,
         status="COMPLETED",
         message="Training completed",
-        result={"artifact_path": artifact_path, "metrics": result.metrics},
+        result={"artifact_path": gcs_uri, "metrics": result.metrics},
     )
     save_memory(ctx.context.memory)
     # Return only summary to LLM
     return {
         "experiment_id": experiment_id,
-        "artifact_path": artifact_path,
+        "artifact_path": gcs_uri,
         "metrics": result.metrics
     }
 

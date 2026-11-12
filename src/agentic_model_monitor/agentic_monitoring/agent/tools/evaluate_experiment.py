@@ -8,19 +8,7 @@ import numpy as np
 import pandas as pd
 from sklearn.metrics import mean_absolute_error
 from .inference import predict_regression
-
-def load_experiment_results(experiment_id: str,incident_id: str=None) -> TrainingResult:
-    """Load the results of a completed experiment and its baseline."""
-    ROOT = Path(__file__).parent.parent.parent.parent
-    folder = incident_id if incident_id else '' 
-    path = ROOT / "artifacts" / folder / experiment_id / "training_result.joblib"
-    print(f"Loading experiment results from: {path}")
-    try:
-        result = joblib.load(path)
-    except FileNotFoundError:
-        print(f"Experiment results not found for ID: {experiment_id}")
-        result = None
-    return result
+from .read_training_result import load_experiment_results
 
 
 def compare_models(
