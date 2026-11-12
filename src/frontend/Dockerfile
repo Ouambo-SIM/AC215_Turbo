@@ -1,13 +1,11 @@
+# Turbo frontend: nginx serves the dashboard and forwards /api/ to the Turbo API.
 FROM nginx:alpine
 
-# Elimina la página por defecto de Nginx
-RUN rm -rf /usr/share/nginx/html/*
+# nginx's image fills ${API_UPSTREAM} into this template when the container starts
+COPY nginx.conf /etc/nginx/templates/default.conf.template
+COPY Turbo.html /usr/share/nginx/html/index.html
 
-# Copia tu archivo HTML a la carpeta de Nginx
-COPY . /usr/share/nginx/html/
-
-# Lo renombra a index.html para que cargue automáticamente
-RUN cp "/usr/share/nginx/html/Signalflow.html" /usr/share/nginx/html/index.html
+# Where the API lives. Docker Compose: the service name. Cloud Run: the API's https URL.
+ENV API_UPSTREAM=http://turbo-api:8080
 
 EXPOSE 80
-CMD ["nginx", "-g", "daemon off;"]
