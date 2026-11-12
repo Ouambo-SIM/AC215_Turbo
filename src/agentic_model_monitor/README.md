@@ -13,10 +13,10 @@ This directory contains a retail-forecast monitoring and experiment workflow. An
 | [`agentic_monitoring/agent/schemas/`](agentic_monitoring/agent/schemas/) | Pydantic and dataclass definitions for agent output, experiment specifications, monitoring context, workflow memory, and trained results. |
 | [`agentic_monitoring/agent/tools/`](agentic_monitoring/agent/tools/) | Data access, diagnostics, EDA, experiment training/evaluation, memory, and the callable-tool registry. |
 | [`Analysis.ipynb`](Analysis.ipynb) | Exploratory notebook for inspecting and prototyping the data workflow. |
-| [`utilities.py`](utilities.py) | Synchronous Google Cloud Storage helper for uploading and downloading files and uploading DataFrames as CSV. |
+| [`agentic_monitoring/agent/tools/utilities.py`](agentic_monitoring/agent/tools/utilities.py) | Synchronous Google Cloud Storage helper for uploading/downloading files, JSON, and DataFrames as CSV. |
 | [`pyproject.toml`](pyproject.toml) | Python project metadata and runtime dependencies. |
 | [`Dockerfile`](Dockerfile) and [`docker-shell.sh`](docker-shell.sh) | Container image and a convenience script for starting an interactive development shell. |
-| `artifacts/` | Runtime output location for incident responses, memory snapshots, experiments, and model artifacts. |
+| `gs://<GCS_BUCKET_NAME>/artifacts/` | Runtime output location for incident responses, memory snapshots, experiments, and model artifacts. |
 
 ## Investigation flow
 
@@ -36,7 +36,7 @@ flowchart TD
     I --> L
     J --> L
     K --> L
-    L --> M["artifacts/<incident_id>/agent_decision.json"]
+    L --> M["gs://<GCS_BUCKET_NAME>/artifacts/<incident_id>/decisions/agent_decision.json"]
 ```
 
 The entry point creates an incident ID with minute-level timestamp precision and supplies the production model metadata. `get_supabase_data` reads up to 1,000 rows from the `public.sales_records` table and expands up to 56 sales/price lag fields by default. The loaded DataFrame and an initially empty `IncidentMemory` are shared with tools through `MonitoringContext`.
@@ -55,7 +55,7 @@ flowchart LR
     D --> E["train_regression"]
     E --> F["TimeSeriesSplit validation"]
     F --> G["Best candidate pipeline + metrics"]
-    G --> H["Save under artifacts/<incident>/<experiment_id>/"]
+    G --> H["Save under gs://<GCS_BUCKET_NAME>/artifacts/<incident>/<experiment_id>/"]
     G --> I["evaluate_experiment"]
     I --> J["Compare with production_latest baseline"]
     J --> K["Measured comparison for agent recommendation"]
@@ -64,7 +64,7 @@ flowchart LR
 
 `ExperimentSpec` constrains the experiment type, features, approved transformations, training window, validation strategy, and tuning budget. Training sorts rows by `created_at`, prepares numerical and categorical columns in a scikit-learn pipeline, and uses rolling time-series splits to measure MAE, WAPE, and bias. The selected model is fit on the latest training window and retained as a `TrainingResult`.
 
-`run_experiment` stores the candidate pipeline as `artifacts/<incident_id>/<experiment_id>/training_result.joblib` and records experiment progress in incident memory. `evaluate_experiment` loads the `production_latest` baseline and candidate, predicts on the current context data, and returns their metric comparison. The configured policy requires a human approval step for deployment; training completion alone is not evidence that a candidate is better.
+`run_experiment` stores the candidate pipeline at `gs://<GCS_BUCKET_NAME>/artifacts/<incident_id>/<experiment_id>/training_result.joblib` and records experiment progress in incident memory in GCS. `evaluate_experiment` loads the `production_latest` baseline and candidate, predicts on the current context data, and returns their metric comparison. The configured policy requires a human approval step for deployment; training completion alone is not evidence that a candidate is better.
 
 ## Code reference
 
@@ -87,7 +87,7 @@ flowchart LR
 | [`tools/raw_data.py`](agentic_monitoring/agent/tools/raw_data.py) | Queries Supabase `sales_records`, parses lag-feature JSON, and appends selected sales/price lags to the returned DataFrame. |
 | [`tools/data_profile.py`](agentic_monitoring/agent/tools/data_profile.py) | Summarizes row/column counts, types, and missing values. |
 | [`tools/drift_detect.py`](agentic_monitoring/agent/tools/drift_detect.py) | Splits data by time and tests feature distribution changes; also compares reference and recent model errors when actual/prediction columns are present. |
-| [`tools/eda.py`](agentic_monitoring/agent/tools/eda.py) | Computes descriptive statistics, missingness, numeric correlations, target associations, and variance-inflation diagnostics. Reports evidence rather than automatically changing features. |
+| [`tools/EDA.py`](agentic_monitoring/agent/tools/EDA.py) | Computes descriptive statistics, missingness, numeric correlations, target associations, and variance-inflation diagnostics. Reports evidence rather than automatically changing features. |
 | [`tools/configs.py`](agentic_monitoring/agent/tools/configs.py) | Returns approved experiment families, feature constraints, training/validation settings, trial limits, and acceptance policy. |
 | [`tools/run_experiment.py`](agentic_monitoring/agent/tools/run_experiment.py) | Tracks experiment stages, calls the trainer, retains the result in runtime context, and persists the candidate artifact. |
 | [`tools/trainer.py`](agentic_monitoring/agent/tools/trainer.py) | Applies requested feature transformations, builds preprocessing/model pipelines, performs time-series validation, selects hyperparameters, and fits the final model. |
@@ -96,7 +96,9 @@ flowchart LR
 | [`tools/training_data.py`](agentic_monitoring/agent/tools/training_data.py) | Provides a separate helper to build a dummy-encoded/scaled training set and return its scaler. |
 | [`tools/model_registry.py`](agentic_monitoring/agent/tools/model_registry.py) | Looks up metadata for a specified Weights & Biases model artifact. |
 | [`tools/read_memory.py`](agentic_monitoring/agent/tools/read_memory.py) | Exposes the current in-memory incident state as JSON-compatible data to the agent. |
+| [`tools/read_training_result.py`](agentic_monitoring/agent/tools/read_training_result.py) | Downloads and loads experiment results from Google Cloud Storage. |
 | [`tools/save_memory.py`](agentic_monitoring/agent/tools/save_memory.py) | Reads and writes incident memory JSON under the incident artifact directory; writes use a temporary file followed by replacement. |
+| [`tools/save_training_result.py`](agentic_monitoring/agent/tools/save_training_result.py) | Serializes and uploads trained experiment results to Google Cloud Storage. |
 | [`tools/session_memory.py`](agentic_monitoring/agent/tools/session_memory.py) | Updates run status and event history, enforcing valid stage transitions. |
 
 ### Prompt and skill documents
@@ -110,17 +112,16 @@ flowchart LR
 | [`skills/experiment_evaluation.md`](agentic_monitoring/agent/skills/experiment_evaluation.md) | Comparability, metrics, acceptance, and reporting expectations. |
 | [`skills/incident_retrieval.md`](agentic_monitoring/agent/skills/incident_retrieval.md) | Guidance for treating prior incident information as context rather than proof of current conditions. |
 
-## Run locally
+## Build and run in a container
 
-From this directory, provide Supabase credentials through the environment and invoke the module:
+From this directory, build and start the container with:
 
 ```bash
-export SUPABASE_URL="<your Supabase project URL>"
-export SUPABASE_KEY="<your Supabase key>"
-uv run python -m agentic_monitoring.main
+bash docker-shell.sh
+python -m agentic_monitoring.main
 ```
 
-The command writes and prints an `AgentResponse` JSON document under `artifacts/<incident_id>/`. Keep credentials outside source files, notebooks, and version control. The `docker-shell.sh` script is for launching an interactive container shell; ensure required runtime environment variables are passed when running the application in a container.
+The script builds the image and starts an interactive container. The command uploads the decision JSON to `gs://<GCS_BUCKET_NAME>/artifacts/<incident_id>/decisions/agent_decision.json` and prints it. The script expects the configured secrets and GCS key file under the repository's `secrets/` directory.
 
 ## Current implementation boundaries
 
