@@ -70,8 +70,45 @@ recommending deployment.
         message="Training model",
     )
     save_memory(ctx.context.memory)
+    
+    
     # Execute training
     result = train_regression(spec, ctx.context.data)
+
+    ######Franck integration################
+
+    from utilities.training_integration import submit_experiment, wait_for_experiment
+    from utilities.experiment.llm_utility_tools.retrieve_experiment import load_experiment_model
+   
+    submission = submit_experiment(
+                    experiment_id=experiment_id,
+                    data=ctx.context.data,
+                    training_config=spec.training_config) ## add my contract as such to ExperimentSpec(): training_config:RunConfig to make sure my contract is respected
+
+    execution_name = submission["execution"]["execution_name"]
+
+    if not execution_name:
+            raise RuntimeError(
+                    "Cloud Run did not return an execution name"
+                             )
+    
+
+    ##outputs from wait_for_experiment()
+    #         "experiment_id": experiment_id,
+    #           "status": "COMPLETED",
+    #            "metrics": results["metrics"],
+    #           "hyperparameters": results["hyperparameters"], 
+    #          "cv_results": cv_df, 
+    #         "model_gcs_uri": model_uri
+                
+    result= wait_for_experiment(experiment_id= execution_id, execution_name=execution_name, poll_interval = 15,
+                                timeout = 1800)
+
+    model= load_experiment_model(experiment_id)
+
+    ####################################
+
+
 
     # Persist to disk
     print(f"Saving experiment result to artifacts/{experiment_id}/training_result.joblib")

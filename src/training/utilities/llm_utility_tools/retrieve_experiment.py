@@ -12,8 +12,6 @@ import wandb
 from agents import function_tool
 
 
-WANDB_PROJECT = "forecasting-monitoring"
-
 def get_experiment_results(experiment_id: str) -> tuple[dict, pd.DataFrame]:
     """
     Retrieve experiment metrics and cross-validation
@@ -26,6 +24,8 @@ def get_experiment_results(experiment_id: str) -> tuple[dict, pd.DataFrame]:
 
     # 1. Connect to W&B
     api = wandb.Api()   ##### will need to use my wandb api key by puting in Google Cloud Secret Manager
+    WANDB_PROJECT = "forecasting-monitoring"
+
 
     # 2. Retrieve experiment using its run ID
     run = api.run(
@@ -52,16 +52,12 @@ def get_experiment_results(experiment_id: str) -> tuple[dict, pd.DataFrame]:
     table_info = run.summary.get("cross_validation")
 
     if not isinstance(table_info, dict):
-        raise ValueError(
-            f"No cross_validation table found for {experiment_id}"
-        )
+            return results, None
 
     table_path = table_info.get("path")
 
     if not table_path:
-        raise ValueError(
-            "Cross-validation table has no file path."
-        )
+        return results, None
 
     # 5. Download table
     with tempfile.TemporaryDirectory() as temp_dir:
@@ -84,34 +80,6 @@ def get_experiment_results(experiment_id: str) -> tuple[dict, pd.DataFrame]:
     return results, cv_results_df
 
 
-@function_tool
-def retrieve_experiment_results(
-    experiment_id: str
-) -> dict:
-    """
-    Retrieve experiment metrics, hyperparameters,
-    and cross-validation results from W&B.
-
-    Args:
-        experiment_id: Unique W&B experiment run ID.
-
-    Returns:
-        JSON-compatible dictionary containing experiment
-        information and cross-validation results.
-    """
-
-    results, cv_results_df = get_experiment_results(
-        experiment_id=experiment_id
-    )
-
-    # Convert DataFrame into JSON-compatible records
-    results["cross_validation"] = json.loads(
-        cv_results_df.to_json(orient="records")
-    )
-
-    return results
-
-
 
 
 def load_experiment_model(experiment_id: str):
@@ -129,6 +97,7 @@ def load_experiment_model(experiment_id: str):
     """
 
     # 1. Retrieve the experiment from W&B
+    WANDB_PROJECT = "forecasting-monitoring"
     api = wandb.Api()
     run = api.run(f"{WANDB_PROJECT}/{experiment_id}")
 
@@ -161,12 +130,3 @@ def load_experiment_model(experiment_id: str):
 
     # 5. Return the fitted pipeline
     return fitted_pipeline
-
-
-#results, cv_df = get_experiment_results(
-#    experiment_id="0b09c8cc2c85496186b16c496ac9eac3"
-#)
-
-#print(results["metrics"])
-#print(cv_df.head())
-#print(type(cv_df))
