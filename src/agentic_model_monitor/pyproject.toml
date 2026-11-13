@@ -20,6 +20,7 @@ dependencies = [
     "statsmodels>=0.15.0",
     "supabase>=2.34.1",
     "uvicorn>=0.54.0",
+    "wandb>=0.31.0",
 ]
 
 [dependency-groups]

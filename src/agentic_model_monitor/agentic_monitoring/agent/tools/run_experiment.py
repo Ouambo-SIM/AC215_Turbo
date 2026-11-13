@@ -73,13 +73,14 @@ recommending deployment.
     
     
     # Execute training
-    result = train_regression(spec, ctx.context.data)
+    # result1 = train_regression(spec, ctx.context.data)
 
     ######Franck integration################
 
-    from utilities.training_integration import submit_experiment, wait_for_experiment
-    from utilities.experiment.llm_utility_tools.retrieve_experiment import load_experiment_model
-   
+    from ..training.utilities.llm_utility_tools.training_integration import submit_experiment, wait_for_experiment
+    from ..training.utilities.llm_utility_tools.retrieve_experiment import load_experiment_model
+
+    
     submission = submit_experiment(
                     experiment_id=experiment_id,
                     data=ctx.context.data,
@@ -101,7 +102,7 @@ recommending deployment.
     #          "cv_results": cv_df, 
     #         "model_gcs_uri": model_uri
                 
-    result= wait_for_experiment(experiment_id= execution_id, execution_name=execution_name, poll_interval = 15,
+    result= wait_for_experiment(experiment_id= experiment_id, execution_name=execution_name, poll_interval = 15,
                                 timeout = 1800)
 
     model= load_experiment_model(experiment_id)
@@ -140,6 +141,41 @@ if main := __name__ == "__main__":
         debug = sys.argv[1]
         if debug == "debug":
             print("Running in debug mode. Using local data and skipping cloud job submission.")
+            
+            config = """
+ 
+{
+  "data_uri": "gs://training_request_bucket/data/sales_records_for_test.csv",
+  "target_column": "sell_price",
+
+
+  "preprocessor_config": {
+    "lags": [2],
+    "cat_ftrs": ["event_name_1","event_type_1","event_name_2","event_type_2"],
+    "ordinal_ftrs": [],
+    "ordinal_cats": ["day_of_month","created_at"],
+    "target_ftr_tolag": [],
+    "month_ftrs": ["month"],
+    "wday_ftrs": ["wday"]
+  },
+
+  "model_name": "lasso",
+  "model_params": {
+    "fit_intercept": true,
+    "random_state": 90
+  },
+  "param_grid": {
+    "model__alpha": [0.001, 0.01, 0.1, 1, 10, 100, 1000],
+    "model__max_iter": [10000]
+  },
+  "cv_splits": 4,
+  
+  "experiment_id": "franck_is_great!_1000",
+  "output_prefix": "training-runs",
+  "wandb_project": "forecasting-monitoring"
+}
+
+"""
             spec = ExperimentSpec(
                 experiment_type="same_model_retraining",
                 hypothesis=(
@@ -162,10 +198,16 @@ if main := __name__ == "__main__":
                 forecast_horizon_days=1,
                 hyperparameter_search=HyperparameterSearch(alpha=[]),
                 max_trials=1,
-                evidence_refs=["model_degradation_001"]
+                evidence_refs=["model_degradation_001"],
+                training_config=config
             )
+            import os
+            SUPABASE_URL= os.environ.get("SUPABASE_URL")
+            SUPABASE_KEY= os.environ.get("SUPABASE_SERVICE_ROLE_KEY")
+            from .raw_data import get_supabase_data
+            data = get_supabase_data(SUPABASE_URL, SUPABASE_KEY)
             ctx = RunContextWrapper(
-                context=MonitoringContext(data=pd.DataFrame(), incident="1234",
+                context=MonitoringContext(data=data, incident="1234",
                                                         memory=IncidentMemory(
                                                         incident_id="1234",
                                                         model_version="production_latest",
@@ -173,4 +215,4 @@ if main := __name__ == "__main__":
             result = run_experiment(ctx, spec)
             print("Experiment result:", result)
 
-run_experiment = function_tool(run_experiment)
+run_experiment = function_tool(run_experiment,  strict_mode=False)

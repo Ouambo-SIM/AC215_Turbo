@@ -197,7 +197,7 @@ def analyze_features(
     }
 
 
-@function_tool
+@function_tool(strict_mode=False)
 def feature_eda(
     ctx: RunContextWrapper[MonitoringContext],
     spec: ExperimentSpec,
