@@ -51,8 +51,10 @@ def get_experiment_results(experiment_id: str) -> tuple[dict, pd.DataFrame]:
     # 4. Retrieve cross-validation table metadata
     table_info = run.summary.get("cross_validation")
 
-    if not isinstance(table_info, dict):
-            return results, None
+    if table_info is None:
+        return results, None
+
+    table_info = dict(table_info)
 
     table_path = table_info.get("path")
 

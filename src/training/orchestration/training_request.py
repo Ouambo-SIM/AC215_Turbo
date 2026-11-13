@@ -95,8 +95,8 @@ def get_training_job_status(execution_name: str) -> dict:
         message: Optional status information
     """
 
-    project_id = os.environ["GCP_PROJECT_ID"]
-    region = os.environ["GCP_REGION"]
+    project_id = "ac215-507918"
+    region = "us-central1"
 
     command = [
         "gcloud",

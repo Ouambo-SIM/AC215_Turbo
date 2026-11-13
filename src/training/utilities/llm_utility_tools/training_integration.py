@@ -1,9 +1,9 @@
 import time
 import pandas as pd
 
-from .llm_utility_tools.upload_config import upload_training_config
-from .llm_utility_tools.upload_data import upload_training_data
-from .llm_utility_tools.retrieve_experiment import get_experiment_results
+from .upload_config import upload_training_config
+from .upload_data import upload_training_data
+from .retrieve_experiment import get_experiment_results
 from orchestration.training_request import get_training_job_status, execute_training_job
 
 
@@ -153,6 +153,11 @@ def wait_for_experiment(
         )
 
         status = result["status"]
+
+        print(
+                f"[{experiment_id}] Cloud Run/W&B status: {status}",
+                        flush=True
+                        )
 
         if status == "COMPLETED":
             return result
