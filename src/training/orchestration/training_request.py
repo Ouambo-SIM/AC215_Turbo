@@ -17,10 +17,10 @@ def execute_training_job(config_uri: str) -> dict:
                                                 ##########remind yoseph and carlita to set these environment variables
                                                 #    when running the training tool , and the agent's service account will need the 
                                                 #          following permission set in the job on my account :  roles/run.jobsExecutorWithOverrides
-    project_id = os.environ["GCP_PROJECT_ID"]  #ac215-507918
-    region = os.environ["GCP_REGION"]  # "us-central1"
-    job_name = os.environ["TRAINING_JOB_NAME"]  # "forecasting-training-job"
-    allowed_prefix = os.environ["TRAINING_CONFIG_PREFIX"]  #gs://training_request_bucket
+    project_id = "ac215-507918"
+    region = "us-central1"
+    job_name = "forecasting-training-job"
+    allowed_prefix = "gs://training_request_bucket/training-configs/"
 
     # Only allow configurations from our approved GCS location
     if not config_uri.startswith(allowed_prefix):
@@ -54,32 +54,99 @@ def execute_training_job(config_uri: str) -> dict:
 
     # The exact output shape depends on the gcloud response.
     try:
-        execution = json.loads(result.stdout)
-    except json.JSONDecodeError:
-        execution = {"cli_output": result.stdout.strip()}
+            execution = json.loads(result.stdout)
+    except json.JSONDecodeError as exc:
+            raise RuntimeError(
+                "Cloud Run returned an unexpected response. "
+             "Check whether the execution was created before retrying."
+                ) from exc
+
+    execution_name = (
+            execution.get("metadata", {}).get("name")
+            or execution.get("name")
+                )
+
+
+    if not execution_name:
+        raise RuntimeError(
+            "Cloud Run did not return an execution name. "
+            "Check existing executions before resubmitting."
+     )
+
+    execution_name = execution_name.rsplit("/", 1)[-1]
 
     return {
         "status": "submitted",
         "config_uri": config_uri,
         "job_name": job_name,
-        "execution": execution
+        "execution": execution,
+        "execution_name": execution_name
     }
 
 
-@function_tool
-async def submit_training_job(config_uri: str) -> dict:
-    """
-    Submit a configured forecasting training job to Cloud Run.
 
-    Args:
-        config_uri: GCS URI of an approved training
-                    configuration JSON file.
+def get_training_job_status(execution_name: str) -> dict:
+    """
+    Check the status of a specific Cloud Run execution.
+
+    Returns:
+        status: RUNNING, COMPLETED, or FAILED
+        execution_name: Cloud Run execution identifier
+        message: Optional status information
     """
 
-    return await asyncio.to_thread(
-        execute_training_job,
-        config_uri
+    project_id = "ac215-507918"
+    region = "us-central1"
+
+    command = [
+        "gcloud",
+        "run",
+        "jobs",
+        "executions",
+        "describe",
+        execution_name,
+        f"--project={project_id}",
+        f"--region={region}",
+        "--format=json"
+    ]
+
+    result = subprocess.run(
+        command,
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=120  ### check maybe
     )
 
+    execution = json.loads(result.stdout)
 
+    # Cloud Run execution completion condition
+    conditions = execution.get("status", {}).get(
+        "conditions",
+        execution.get("conditions", [])
+    )
 
+    for condition in conditions:
+        if condition.get("type") == "Completed":
+
+            state = condition.get("state")
+            legacy_status = condition.get("status")
+
+            if state == "CONDITION_SUCCEEDED" or legacy_status == "True":
+                status = "COMPLETED"
+            elif state == "CONDITION_FAILED" or legacy_status == "False":
+                status = "FAILED"
+            else:
+                status = "RUNNING"
+
+            return {
+                "status": status,
+                "execution_name": execution_name,
+                "message": condition.get("message")
+            }
+
+    return {
+        "status": "RUNNING",
+        "execution_name": execution_name,
+        "message": "Execution has not reported completion."
+    }

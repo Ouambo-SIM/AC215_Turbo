@@ -40,7 +40,7 @@ class ExperimentSpec(BaseModel):
         description="Current production model version."
     )
 
-    model_family: Literal[
+    model_family: Literal[     #####model_name: Literal["lasso","ridge", "random_forest", "xgboost"]
         "linear_regression",
         "ridge",
         "lasso"

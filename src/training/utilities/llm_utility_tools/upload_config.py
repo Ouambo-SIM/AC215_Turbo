@@ -1,9 +1,8 @@
 import json
 from google.cloud import storage
-from agents import function_tool
 
 
-@function_tool(strict_mode=False)
+
 def upload_training_config(experiment_id: str, config: dict) -> str:
     """
     Upload a training configuration to Google Cloud Storage.
@@ -15,6 +14,11 @@ def upload_training_config(experiment_id: str, config: dict) -> str:
     Returns:
         GCS URI of the uploaded JSON configuration.
     """
+
+    if config.get("experiment_id") != experiment_id:
+        raise ValueError(
+        "Configuration experiment_id does not match the requested experiment"
+            )
 
     bucket_name = "training_request_bucket"
     blob_name = f"training-configs/{experiment_id}.json"

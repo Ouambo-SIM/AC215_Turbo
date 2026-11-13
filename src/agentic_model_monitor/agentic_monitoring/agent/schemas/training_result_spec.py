@@ -4,8 +4,8 @@ from sklearn.pipeline import Pipeline
 @dataclass
 class TrainingResult:
     model: Pipeline
-    metrics: dict 
-    folds: pd.DataFrame
-    selected_alpha: float | None
-    feature_columns: list[str]
-    transformations: list 
+    metrics: dict                  
+    folds: pd.DataFrame            # can get from cv_results, so remove recommended
+    selected_alpha: float | None   # to replace with  metrics: dict
+    feature_columns: list[str]     # to change to hyperparameters: dict
+    transformations: list          # to replace with cv_results: pd.DataFrame
