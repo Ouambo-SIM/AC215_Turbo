@@ -123,93 +123,42 @@ python -m agentic_monitoring.main
 
 The script builds the image and starts an interactive container. The command uploads the decision JSON to `gs://<GCS_BUCKET_NAME>/artifacts/<incident_id>/decisions/agent_decision.json` and prints it. The script expects the configured secrets and GCS key file under the repository's `secrets/` directory.
 
-## Current implementation boundaries
-
-- The Supabase query is limited to 1,000 rows; the lag expansion uses the first row with parsed lag data to determine available keys.
-- Drift findings are statistical signals and do not directly establish business impact or concept drift.
-- Experiment evaluation uses the current context data and requires a readable `production_latest` baseline artifact.
-- Incident memory starts as a new in-memory object for each invocation. The save/load helpers persist JSON, but the entry point does not restore prior memory automatically.
-- Several prompt/skill documents describe desired or future workflow operations. Only functions explicitly included in `MONITORING_TOOLS` are callable by the agent.
-- Candidate models are persisted for evaluation; deployment and promotion are outside this package's automated workflow.
-
 ## Google Cloud Run Deployment Steps
-
-- Project: `apcpmp215`
-- Region: `us-central1`
-- Service: `agentic-monitoring`
 
 ### 1. Create Cloud Run Service
 
 - Google Cloud Console → Cloud Run → Deploy Container → Service
-- Service name: `agentic-monitoring`
-- Region: `us-central1`
-- Authentication: Require authentication
-- Scaling: Automatic, minimum 0, maximum 1
+- `agentic-monitoring` Cloud Run service is created in the central region, with scaling set to a minimum of 0 and a maximum of 1.
 
 ### 2. Create Artifact Registry
 
 - Google Cloud Console → Artifact Registry → Create Repository
-- Repository name: `agentic-monitoring`
-- Format: Docker
-- Region: `us-central1`
-- Purpose: Store versioned Docker images for Cloud Run.
+- `agentic-monitoring` repository is created with the following configurations
+    - Format: Docker
+    - Region: `us-central1`
+    - Purpose: Store versioned Docker images for Cloud Run.
 
 ### 3. Configure Dockerfile
 
-- Install Python dependencies using `uv`.
-- Start FastAPI using Uvicorn.
-- Listen on `0.0.0.0` and Cloud Run's `PORT` variable.
-- Do not load local `secrets/dev_env.txt` in Cloud Run.
-
-Dockerfile startup:
-
+- In addition to the standard command, the Dockerfile
 ```dockerfile
 ENTRYPOINT ["/bin/bash"]
 EXPOSE 8080
 CMD ["-c", "exec /app/.venv/bin/uvicorn agentic_monitoring.app:app --host 0.0.0.0 --port ${PORT:-8080}"]
 ```
 
-### 4. Configure Cloud Run Container
+### 4. Cloud Run Container Configuration
 
 Cloud Run → `agentic-monitoring` → Containers
 
-- Container port: 8080
-- Memory: 2 GiB
-- CPU: 2
-- Concurrency: 1
-- Request timeout: 900 seconds
-- Container command/arguments: Leave blank to use Dockerfile defaults.
+    - Container port: 8080
+    - Memory: 2 GiB
+    - CPU: 2
+    - Concurrency: 1
+    - Request timeout: 900 seconds
+    - Container command/arguments: Leave blank to use Dockerfile defaults.
 
-### 5. Configure Environment Variables and IAM
-
-Cloud Run → Containers → Variables & Secrets
-
-Environment variables:
-
-- `GOOGLE_CLOUD_PROJECT=apcpmp215`
-- `GCS_BUCKET_NAME=ac215-final-project`
-- `SUPABASE_URL=<your-supabase-url>`
-- `SUPABASE_KEY=<your-secret>`
-- `OPENAI_API_KEY=<your-secret>`
-
-Store sensitive values in Google Secret Manager.
-
-Attach a runtime service account with appropriate permissions:
-
-- Storage Object User: GCS bucket access
-- Cloud Run Jobs Executor: Execute training jobs
-- Secret Manager Secret Accessor: Read configured secrets
-
-Use Application Default Credentials (ADC):
-
-```python
-from google.cloud import storage
-client = storage.Client()
-```
-
-Do not require a local service account JSON key.
-
-### 6. Build and Deploy Docker Image Remotely
+### 5. Build and Deploy Docker Image Remotely
 
 From the directory containing the Dockerfile:
 
@@ -221,22 +170,7 @@ gcloud builds submit \
   .
 ```
 
-Cloud Build:
-
-1. Uploads project source code to GCS.
-2. Builds the Docker image remotely.
-3. Pushes the image to Artifact Registry.
-
-Deploy:
-
-- Cloud Run → `agentic-monitoring` → Containers
-- Update container image URL to the newly built version.
-- Click Redeploy.
-- Wait until the revision is Ready.
-
-For future updates, increment the image tag (`v4`, `v5`, etc.).
-
-### 7. Test Cloud Run Using cURL
+### 6. Test Cloud Run Using cURL
 
 Set service URL:
 
@@ -249,13 +183,6 @@ Health check:
 ```bash
 curl -i "$SERVICE_URL/health" \
   -H "Authorization: Bearer $(gcloud auth print-identity-token)"
-```
-
-Expected:
-
-```text
-HTTP/2 200
-{"status":"healthy"}
 ```
 
 Execute monitoring agent:
@@ -272,33 +199,15 @@ Example successful cURL health check and API call:
 
 ![Example cURL calls to the Cloud Run API](cloud-run-curl-example.png)
 
-### Deployment Architecture
 
-```text
-Local Python Source + Dockerfile
-             |
-             v
-Google Cloud Build
-             |
-             v
-Artifact Registry (Docker Image)
-             |
-             v
-Cloud Run Service (FastAPI, Port 8080)
-             |
-             v
-Monitoring Agent
-             |
-             +--> OpenAI API
-             +--> Supabase
-             +--> Google Cloud Storage
-             +--> Cloud Run Training Jobs
-```
+## Current implementation boundaries
 
-### Deployment Status
+- The Supabase query is limited to 1,000 rows; the lag expansion uses the first row with parsed lag data to determine available keys.
+- Drift findings are statistical signals and do not directly establish business impact or concept drift.
+- Experiment evaluation uses the current context data and requires a readable `production_latest` baseline artifact.
+- Incident memory starts as a new in-memory object for each invocation. The save/load helpers persist JSON, but the entry point does not restore prior memory automatically.
+- Several prompt/skill documents describe desired or future workflow operations. Only functions explicitly included in `MONITORING_TOOLS` are callable by the agent.
+- Candidate models are persisted for evaluation; deployment and promotion are outside this package's automated workflow.
 
-- Cloud Build: SUCCESS
-- Docker image pushed: SUCCESS
-- Cloud Run startup: SUCCESS
 - GET `/health`: HTTP 200
 - POST `/run`: End-to-end verification pending
