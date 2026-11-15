@@ -9,7 +9,7 @@ from data_processor.agent_tools import create_preprocessor_config, inspect_prepr
 class TestAgentTools(unittest.TestCase):
     def test_create_and_inspect_config(self):
         from shutil import copyfile
-        root=Path(__file__).resolve().parents[3]
+        root=Path(__file__).resolve().parents[1]
         with tempfile.TemporaryDirectory() as d:
             base=Path(d)
             (base/'configs').mkdir()
