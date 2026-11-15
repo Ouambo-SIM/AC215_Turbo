@@ -34,6 +34,7 @@ RUN sed -i 's|http://deb.debian.org|https://deb.debian.org|g' \
     useradd -ms /bin/bash app -d /home/app -u 1000 && \
     mkdir -p /app && \
     chown app:app /app
+    
 USER app
 RUN mkdir /app/secrets
 WORKDIR /app
@@ -41,5 +42,10 @@ COPY pyproject.toml uv.lock ./
 RUN uv sync
 COPY . ./
 #enteract with the container
+
+# Start FastAPI on Cloud Run
 ENTRYPOINT ["/bin/bash"]
-CMD ["-c", "source .venv/bin/activate && source secrets/dev_env.txt && exec bash"] 
+
+EXPOSE 8080
+
+CMD ["-c", "exec /app/.venv/bin/uvicorn agentic_monitoring.app:app --host 0.0.0.0 --port ${PORT:-8080}"]

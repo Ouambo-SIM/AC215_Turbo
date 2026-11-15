@@ -45,8 +45,8 @@ def main():
     
     gcs = GSBucketSync(
         bucket_name=os.environ["GCS_BUCKET_NAME"]
-            ,secret_path='secrets',
-            key_file_name=os.environ.get("KEY_FILE_NAME")
+            # ,secret_path='secrets',
+            # key_file_name=os.environ.get("KEY_FILE_NAME")
     )
 
     bucket_path = f"artifacts/{incident_id}/decisions/agent_decision.json"
@@ -59,7 +59,7 @@ def main():
     # 5. Print result
     print(decision.model_dump_json(indent=2))
 
-    return decision
+    return decision.model_dump(mode="json")
 
 
 if __name__ == "__main__":

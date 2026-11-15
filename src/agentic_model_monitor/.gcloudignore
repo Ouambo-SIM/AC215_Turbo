@@ -1,0 +1,35 @@
+
+# Git
+.git/
+.gitignore
+
+# Python environments
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.mypy_cache/
+
+# Local credentials
+secrets/
+**/secrets/
+**/*credentials*.json
+**/*service-account*.json
+**/dev_env.txt
+adc.json
+
+# Local artifacts and data
+artifacts/
+data/
+datasets/
+logs/
+*.log
+*.joblib
+*.pkl
+*.parquet
+*.csv
+
+# OS files
+.DS_Store
+

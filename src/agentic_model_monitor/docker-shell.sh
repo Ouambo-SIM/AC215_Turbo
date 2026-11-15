@@ -17,8 +17,8 @@ docker build -t "$IMAGE_NAME" -f "$BASE_DIR/Dockerfile" "$BASE_DIR"
 docker run --rm --name "$IMAGE_NAME" -ti \
   -v "$BASE_DIR/../../../secrets:/app/secrets" \
   -v "$BASE_DIR/agentic_monitoring:/app/agentic_monitoring" \
-  -v "/Users/yosephasfaw/.config/gcloud:/home/app/.config/gcloud" \
-  -v "/Users/yosephasfaw/.config/gcloud/application_default_credentials.json:/app/adc.json" \
+  -v "$BASE_DIR/.config/gcloud:/home/app/.config/gcloud" \
+  -v "$BASE_DIR/.config/gcloud/application_default_credentials.json:/app/adc.json" \
   -e CLOUDSDK_CONFIG="/home/app/.config/gcloud" \
   -e GOOGLE_APPLICATION_CREDENTIALS="/app/adc.json" \
   -e GOOGLE_CLOUD_PROJECT="ac215-507918" \
@@ -27,4 +27,5 @@ docker run --rm --name "$IMAGE_NAME" -ti \
   -e SUPABASE_URL="$SUPABASE_URL" \
   -e SUPABASE_KEY="$SUPABASE_SERVICE_ROLE_KEY" \
   -e OPENAI_API_KEY="$OPENAI_API_KEY" \
-  "$IMAGE_NAME"
+  -p 8080:8080 \
+"$IMAGE_NAME"
