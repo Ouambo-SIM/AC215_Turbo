@@ -1,7 +1,7 @@
 import json
 from pathlib import Path
 
-from agents import Agent, Runner
+from agents import Agent, Runner,AgentOutputSchema
 
 from .schemas.agent_response_spec import AgentResponse
 from .schemas.monitoring_context_spec import MonitoringContext
@@ -33,7 +33,10 @@ class MonitoringAgent:
             model=model,
             instructions=instructions + "\n\n" + skills,
             tools=tools,
-            output_type=AgentResponse,  # Changed
+            output_type= AgentOutputSchema(
+        AgentResponse,
+        strict_json_schema=False
+    ),  # Changed
         )
 
     def investigate(

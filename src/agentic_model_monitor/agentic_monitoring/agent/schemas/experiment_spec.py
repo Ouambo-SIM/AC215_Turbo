@@ -1,5 +1,7 @@
 from typing import Literal
-from pydantic import BaseModel, Field
+from typing import Any
+from pydantic import BaseModel,Json, Field, field_validator, ValidationError, model_validator
+
 
 class MetricComparison(BaseModel):
     metric: str
@@ -22,6 +24,43 @@ class HyperparameterSearch(BaseModel):
         description="Approved alpha values for Ridge or Lasso."
     )
 
+# class TrainingConfig(BaseModel):
+#     model_name: Literal["lasso","ridge", "random_forest", "xgboost"]
+
+#     model_params: dict[str, Any] = Field(default_factory=dict)
+
+#     param_grid: dict[str, list[Any]]
+
+#     cv_splits: int = Field(default=4, ge=2)
+
+#     @field_validator("param_grid")
+#     @classmethod
+#     def validate_param_grid(cls, value):
+#         if not value:
+#             raise ValueError("param_grid cannot be empty")
+
+#         for param, values in value.items():
+#             if not isinstance(values, list) or not values:
+#                 raise ValueError(
+#                     f"{param} must contain a nonempty list"
+#                 )
+
+#             for item in values:
+#                 if (
+#                     item is not None
+#                     and (
+#                         not isinstance(item, (str, int, float, bool))
+#                         or (
+#                             isinstance(item, float)
+#                             and not np.isfinite(item)
+#                         )
+#                     )
+#                 ):
+#                     raise ValueError(
+#                         f"Unsupported hyperparameter value for {param}"
+#                     )
+
+#         return value
 
 class ExperimentSpec(BaseModel):
     experiment_type: Literal[
@@ -100,6 +139,7 @@ class ExperimentSpec(BaseModel):
             "is reused by Experiment C."
         )
     )
+    training_config: Json[Any] = Field(default="{}")
 
 class ExperimentSummary(BaseModel):
     experiment_id: str

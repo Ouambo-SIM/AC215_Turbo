@@ -33,9 +33,7 @@ class GSBucketSync:
 
         if secret_path and key_file_name:
             key_path = Path(secret_path) / key_file_name
-            self.client = storage.Client.from_service_account_json(
-                str(key_path)
-            )
+            self.client = storage.Client() #storage.Client.from_service_account_json(str(key_path))
         elif secret_path or key_file_name:
             raise ValueError(
                 "Provide both secret_path and key_file_name."

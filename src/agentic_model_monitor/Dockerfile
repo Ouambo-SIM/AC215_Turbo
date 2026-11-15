@@ -15,15 +15,26 @@ RUN sed -i 's|http://deb.debian.org|https://deb.debian.org|g' \
     rm -rf /var/lib/apt/lists/* && \
     apt-get clean && \
     apt-get update -o Acquire::BrokenProxy=true && \
+    apt-get install -y --no-install-recommends \
+        $DEBIAN_PACKAGES \
+        curl \
+        gnupg \
+        ca-certificates && \
+    mkdir -p /usr/share/keyrings && \
+    curl -fsSL https://packages.cloud.google.com/apt/doc/apt-key.gpg \
+        | gpg --dearmor -o /usr/share/keyrings/cloud.google.gpg && \
+    echo "deb [signed-by=/usr/share/keyrings/cloud.google.gpg] https://packages.cloud.google.com/apt cloud-sdk main" \
+        > /etc/apt/sources.list.d/google-cloud-sdk.list && \
     apt-get update && \
-    apt-get install -y --fix-missing --no-install-recommends $DEBIAN_PACKAGES && \
+    apt-get install -y --no-install-recommends google-cloud-cli && \
     apt-get clean && \
     rm -rf /var/lib/apt/lists/* && \
     pip install --no-cache-dir --upgrade pip && \
-    pip install uv && \
+    pip install --no-cache-dir uv && \
     useradd -ms /bin/bash app -d /home/app -u 1000 && \
     mkdir -p /app && \
     chown app:app /app
+    
 USER app
 RUN mkdir /app/secrets
 WORKDIR /app
@@ -31,5 +42,10 @@ COPY pyproject.toml uv.lock ./
 RUN uv sync
 COPY . ./
 #enteract with the container
+
+# Start FastAPI on Cloud Run
 ENTRYPOINT ["/bin/bash"]
-CMD ["-c", "source .venv/bin/activate && source secrets/dev_env.txt && exec bash"] 
+
+EXPOSE 8080
+
+CMD ["-c", "exec /app/.venv/bin/uvicorn agentic_monitoring.app:app --host 0.0.0.0 --port ${PORT:-8080}"]
