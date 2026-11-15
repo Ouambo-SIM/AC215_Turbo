@@ -271,36 +271,6 @@ Cloud Run service status:
 
 ![Cloud Run service status](cloud-run-service-status.png)
 
-### Deployment Architecture
-
-```text
-Local Python Source + Dockerfile
-             |
-             v
-Google Cloud Build
-             |
-             v
-Artifact Registry (Docker Image)
-             |
-             v
-Cloud Run Service (FastAPI, Port 8080)
-             |
-             v
-Monitoring Agent
-             |
-             +--> OpenAI API
-             +--> Supabase
-             +--> Google Cloud Storage
-             +--> Cloud Run Training Jobs
-```
-
-### Deployment Status
-
-- Cloud Build: SUCCESS
-- Docker image pushed: SUCCESS
-- Cloud Run startup: SUCCESS
-- GET `/health`: HTTP 200
-- POST `/run`: End-to-end verification pending
 
 ## Current implementation boundaries
 
