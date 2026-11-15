@@ -2,6 +2,8 @@
 
 ## Overview
 
+This project explores how to maintain retail demand-forecasting models after deployment. Small and medium-sized retailers need reliable forecasts to plan inventory and promotions, but changing prices, promotions, seasonal patterns, and customer behavior can cause model performance to decline. Detecting a change is only the first step: investigating data quality, understanding forecast errors, evaluating retraining options, and recording findings can be time-consuming for teams without dedicated MLOps support.
+
 This project supports the maintenance of retail demand-forecasting models as sales patterns, prices, promotions, and other inputs change. It connects data preparation, drift and performance diagnostics, controlled model experiments, and human-reviewed decisions about whether to replace a production model.
 
 **Milestone 3 (MS3)** extends the Milestone 2 (MS2) monitoring prototype with a reproducible data pipeline, an agent-driven investigation workflow, a cloud-based training component, and a dashboard/API for human review.
