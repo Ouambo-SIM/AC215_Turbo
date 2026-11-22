@@ -47,5 +47,7 @@ COPY . ./
 ENTRYPOINT ["/bin/bash"]
 
 EXPOSE 8080
-
-CMD ["-c", "exec /app/.venv/bin/uvicorn agentic_monitoring.app:app --host 0.0.0.0 --port ${PORT:-8080}"]
+#local run
+CMD ["-c", "source /app/.venv/bin/activate && source /app/secrets/dev_env.txt && exec bash"]
+# cloud run
+#CMD ["-c", "exec /app/.venv/bin/uvicorn agentic_monitoring.app:app --host 0.0.0.0 --port ${PORT:-8080}"]

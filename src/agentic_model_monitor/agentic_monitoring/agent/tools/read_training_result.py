@@ -10,10 +10,11 @@ from .utilities import GSBucketSync
 
 
 gcs = GSBucketSync(
-    bucket_name=os.environ["GCS_BUCKET_NAME"]
-    # ,secret_path='secrets',
-    # key_file_name=os.environ.get("KEY_FILE_NAME")
-)
+        bucket_name=os.environ["GCS_BUCKET_NAME"],
+        project_ID="apcpmp215"
+            # ,secret_path='secrets',
+            # key_file_name=os.environ.get("KEY_FILE_NAME")
+    )
 
 
 def load_experiment_results(

@@ -6,10 +6,11 @@ import os
 
 def save_result(experiment_id, incident_id, result):
     gcs = GSBucketSync(
-        bucket_name=os.environ["GCS_BUCKET_NAME"]
-            # ,secret_path='secrets',
-            # key_file_name=os.environ.get("KEY_FILE_NAME")
-    )
+            bucket_name=os.environ["GCS_BUCKET_NAME"],
+            project_ID="apcpmp215"
+                # ,secret_path='secrets',
+                # key_file_name=os.environ.get("KEY_FILE_NAME")
+        )
 
     bucket_path = (
         f"artifacts/{incident_id}/{experiment_id}/"
