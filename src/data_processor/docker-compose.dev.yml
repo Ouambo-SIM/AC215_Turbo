@@ -1,0 +1,28 @@
+services:
+  data-processor:
+    build:
+      context: .
+      dockerfile: Dockerfile
+
+    working_dir: /workspace
+
+    command:
+      - uv
+      - run
+      - --project
+      - /app/data_processor
+      - --no-sync
+      - python
+      - -m
+      - data_processor.integration_demo
+
+    environment:
+      PYTHONPATH: /workspace/src
+      SUPABASE_URL: ${SUPABASE_URL:-}
+      SUPABASE_KEY: ${SUPABASE_KEY:-}
+      WANDB_API_KEY: ${WANDB_API_KEY:-}
+
+    volumes:
+      - ./:/workspace/src/data_processor
+      - ./configs:/workspace/configs
+      - ./data:/workspace/data

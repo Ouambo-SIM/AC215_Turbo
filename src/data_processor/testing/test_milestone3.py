@@ -17,7 +17,7 @@ from data_processor.supabase_source import fetch_records
 from data_processor.integration_demo import build_example_record
 
 
-ROOT = Path(__file__).resolve().parents[3]
+ROOT = Path(__file__).resolve().parents[1]
 
 
 class FakeResponse:
