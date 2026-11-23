@@ -1,6 +1,7 @@
 from typing import Literal
 from typing import Any
 from pydantic import BaseModel,Json, Field, field_validator, ValidationError, model_validator
+from ..training.trainer.task import RunConfig
 
 
 class MetricComparison(BaseModel):
@@ -139,7 +140,7 @@ class ExperimentSpec(BaseModel):
             "is reused by Experiment C."
         )
     )
-    training_config: Json[Any] = Field(default="{}")
+    training_config: RunConfig #Json[Any] = Field(default="{}")    ####################replaced so that the configuration for training always matches required format before job submission
 
 class ExperimentSummary(BaseModel):
     experiment_id: str

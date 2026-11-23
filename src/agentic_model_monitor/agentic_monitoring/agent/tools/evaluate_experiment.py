@@ -10,69 +10,148 @@ from sklearn.metrics import mean_absolute_error
 from .inference import predict_regression
 from .read_training_result import load_experiment_results
 
+      ####################################################commented out to facilitate integration
+# def compare_models(
+#     baseline: TrainingResult,
+#     candidate: TrainingResult,
+#     data: pd.DataFrame,
+# ) -> dict:
+#     """Compare baseline and candidate on identical evaluation data."""
 
+#     actual = data["sales_quantity"].to_numpy()
+
+#     # Use each model's own feature configuration
+#     baseline_predictions = predict_regression(baseline, data)["prediction"].to_numpy()
+#     candidate_predictions = predict_regression(candidate, data)["prediction"].to_numpy()
+
+#     def evaluate(predictions):
+#         error = actual - predictions
+
+#         return {
+#             "mae": float(mean_absolute_error(actual, predictions)),
+#             "wape": float(
+#                 np.sum(np.abs(error)) / np.sum(np.abs(actual))
+#             ) if np.sum(np.abs(actual)) else np.nan,
+#             "bias": float(np.mean(error)),
+#         }
+
+#     baseline_metrics = evaluate(baseline_predictions)
+#     candidate_metrics = evaluate(candidate_predictions)
+    
+#     improvement = {
+#         metric: (
+#             (baseline_metrics[metric] - candidate_metrics[metric])
+#             / baseline_metrics[metric] * 100
+#             if baseline_metrics[metric] != 0
+#             else np.nan
+#         )
+#         for metric in ("mae", "wape")
+#     }
+
+#     return {
+#         "baseline": baseline_metrics,
+#         "candidate": candidate_metrics,
+#         "improvement_pct": improvement
+#         # "candidate_better": (
+#         #     candidate_metrics["mae"] < baseline_metrics["mae"]
+#         #     and candidate_metrics["wape"] < baseline_metrics["wape"]
+#         # ),
+#     }
+
+
+
+# def evaluate_experiment(ctx: RunContextWrapper[MonitoringContext], experiment_id: str) -> dict:
+#     """Evaluate a completed experiment against its baseline."""
+#     # Load the results of the experiment and its baseline
+#     baseline = load_experiment_results("production_latest")
+#     candidate = load_experiment_results(experiment_id, ctx.context.incident)
+#     if baseline is None or candidate is None:
+#         return {"error": "Baseline or candidate results not found."}
+#     data = ctx.context.data
+#     return compare_models(
+#         baseline=baseline,
+#         candidate=candidate,
+#         data=data
+#     )
+
+
+############################################### These work well with the training integration
 def compare_models(
-    baseline: TrainingResult,
-    candidate: TrainingResult,
+    baseline_model,
+    candidate_model,
     data: pd.DataFrame,
+    target_column: str,
 ) -> dict:
-    """Compare baseline and candidate on identical evaluation data."""
+    """Compare two fitted pipelines on identical evaluation data."""
 
-    actual = data["sales_quantity"].to_numpy()
+    if target_column not in data.columns:
+        raise ValueError(
+            f"Target column '{target_column}' not found"
+        )
 
-    # Use each model's own feature configuration
-    baseline_predictions = predict_regression(baseline, data)["prediction"].to_numpy()
-    candidate_predictions = predict_regression(candidate, data)["prediction"].to_numpy()
+    if data.empty:
+        raise ValueError("Evaluation dataset is empty")
+
+    actual = data[target_column].to_numpy()
+
+    # Keep all available features except the target
+    X = data.drop(columns=[target_column])
+
+    def predict(model):
+        # Use the feature names and order from fitting
+        if hasattr(model, "feature_names_in_"):
+            required = list(model.feature_names_in_)
+            missing = set(required) - set(X.columns)
+
+            if missing:
+                raise ValueError(
+                    f"Missing model features: {sorted(missing)}"
+                )
+
+            return model.predict(X[required])
+
+        return model.predict(X)
+
+    baseline_predictions = np.asarray(
+        predict(baseline_model)
+    ).reshape(-1)
+
+    candidate_predictions = np.asarray(
+        predict(candidate_model)
+    ).reshape(-1)
 
     def evaluate(predictions):
         error = actual - predictions
 
         return {
-            "mae": float(mean_absolute_error(actual, predictions)),
-            "wape": float(
-                np.sum(np.abs(error)) / np.sum(np.abs(actual))
-            ) if np.sum(np.abs(actual)) else np.nan,
+            "rmse": float(
+                np.sqrt(mean_squared_error(actual, predictions))
+            ),
             "bias": float(np.mean(error)),
         }
 
     baseline_metrics = evaluate(baseline_predictions)
     candidate_metrics = evaluate(candidate_predictions)
-    
-    improvement = {
-        metric: (
-            (baseline_metrics[metric] - candidate_metrics[metric])
-            / baseline_metrics[metric] * 100
-            if baseline_metrics[metric] != 0
-            else np.nan
-        )
-        for metric in ("mae", "wape")
-    }
+
+    baseline_rmse = baseline_metrics["rmse"]
+    candidate_rmse = candidate_metrics["rmse"]
+
+    improvement_pct = (
+        (baseline_rmse - candidate_rmse)
+        / baseline_rmse * 100
+        if baseline_rmse != 0
+        else None
+    )
 
     return {
         "baseline": baseline_metrics,
         "candidate": candidate_metrics,
-        "improvement_pct": improvement
-        # "candidate_better": (
-        #     candidate_metrics["mae"] < baseline_metrics["mae"]
-        #     and candidate_metrics["wape"] < baseline_metrics["wape"]
-        # ),
+        "improvement_pct": {
+            "rmse": improvement_pct,
+        },
+        "candidate_better": candidate_rmse < baseline_rmse,
     }
-
-
-
-def evaluate_experiment(ctx: RunContextWrapper[MonitoringContext], experiment_id: str) -> dict:
-    """Evaluate a completed experiment against its baseline."""
-    # Load the results of the experiment and its baseline
-    baseline = load_experiment_results("production_latest")
-    candidate = load_experiment_results(experiment_id, ctx.context.incident)
-    if baseline is None or candidate is None:
-        return {"error": "Baseline or candidate results not found."}
-    data = ctx.context.data
-    return compare_models(
-        baseline=baseline,
-        candidate=candidate,
-        data=data
-    )
+#################################################################
 
 
 import sys

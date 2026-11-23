@@ -481,8 +481,8 @@ class TrainingConfig(BaseModel):
 
 
 class RunConfig(TrainingConfig):
-    data_uri: str
-    experiment_id :str | None
+    data_uri: str | None = None  ####################changed specifically for the agent. DO NOT DEPLOY this file in cloud training job 
+    experiment_id :str | None = None ######################same here
     target_column: str
     time_column: str | None = None
 

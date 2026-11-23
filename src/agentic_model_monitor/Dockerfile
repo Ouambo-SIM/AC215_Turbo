@@ -38,6 +38,8 @@ RUN sed -i 's|http://deb.debian.org|https://deb.debian.org|g' \
 USER app
 RUN mkdir /app/secrets
 WORKDIR /app
+# Make the training preprocessor importable when loading joblib models ########################################
+ENV PYTHONPATH="/app/agentic_monitoring/agent/training"
 COPY pyproject.toml uv.lock ./
 RUN uv sync
 COPY . ./

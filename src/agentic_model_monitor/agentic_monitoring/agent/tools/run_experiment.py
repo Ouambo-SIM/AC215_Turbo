@@ -12,6 +12,7 @@ from .trainer import train_regression
 from datetime import datetime
 from .save_training_result import save_result
 from ..training.sample_preprocessor import preprocessor_builder
+import json
 
 # @function_tool
 # def run_experiment(config: ExperimentConfig) -> dict:
@@ -33,7 +34,7 @@ def run_experiment(
 Use this tool when model degradation or drift analysis provides sufficient
 evidence to justify retraining, feature engineering, or regularization.
 
-The tool performs time-series cross-validation, evaluates model performance
+The tool performs time-series cross-validation, evaluates model performance 
 using MAE, WAPE, and bias, and selects the best hyperparameters.
 
 The complete TrainingResult, including the fitted model pipeline, preprocessing
@@ -74,12 +75,13 @@ recommending deployment.
     
     
     # Execute training
-    # result1 = train_regression(spec, ctx.context.data)
+    # result1 = train_regression(spec, ctx.context.data)  ################no more necessary
 
-    ######Franck integration################
+    ######training  integration####################################
 
     from ..training.utilities.llm_utility_tools.training_integration import submit_experiment, wait_for_experiment
     from ..training.utilities.llm_utility_tools.retrieve_experiment import load_experiment_model
+    from ..schemas.training_result_spec import TrainingResult
 
     
     submission = submit_experiment(
@@ -96,6 +98,7 @@ recommending deployment.
     
 
     ##outputs from wait_for_experiment()
+    
     #         "experiment_id": experiment_id,
     #           "status": "COMPLETED",
     #            "metrics": results["metrics"],
@@ -105,18 +108,34 @@ recommending deployment.
                 
     result= wait_for_experiment(experiment_id= experiment_id, execution_name=execution_name, poll_interval = 15,
                                 timeout = 1800)
-    print(result)
-    model= load_experiment_model(experiment_id)
-    print(model)
-    '''
-    export AGENT_SA="training-runner@ac215-507918.iam.gserviceaccount.com"
-    gcloud auth login
-    gcloud config set project ac215-507918
-    gcloud config set auth/impersonate_service_account "$AGENT_SA"
-    gcloud auth application-default login --impersonate-service-account="$AGENT_SA"
 
-    lailasomhana@gmail.com
-    '''
+    
+    
+    model= load_experiment_model(experiment_id)
+
+    training_result = TrainingResult(
+        experiment_id=experiment_id,
+        model=model,
+        metrics=result["metrics"],
+        hyperparameters=result["hyperparameters"],
+        cv_results=result["cv_results"],
+        model_gcs_uri=result["model_gcs_uri"],
+                )
+
+    print("Training result constructed successfully")
+    print("Experiment:", training_result.experiment_id)
+    print("Model type:", type(training_result.model))
+
+    ###################set up commands
+    # '''
+    # export AGENT_SA="training-runner@ac215-507918.iam.gserviceaccount.com"
+    # gcloud auth login
+    # gcloud config set project ac215-507918
+    # gcloud config set auth/impersonate_service_account "$AGENT_SA"
+    # gcloud auth application-default login --impersonate-service-account="$AGENT_SA"
+
+    # lailasomhana@gmail.com
+    # '''
 
 
 
@@ -125,11 +144,11 @@ recommending deployment.
 
 
     # Persist to disk
-    print(f"Saving experiment result to artifacts/{experiment_id}/training_result.joblib")
-    gcs_uri = save_result(experiment_id, ctx.context.incident, result)
+    #print(f"Saving experiment result to artifacts/{experiment_id}/training_result.joblib")  #################################### commented out since the results are already saved on W&b
+    #gcs_uri = save_result(experiment_id, ctx.context.incident, result)    #######################you can always retrieve results from W&B using the get_experiment_results(experiment_id: str) function in training/utilities/llm_utility_tools
    
     # Also keep in memory for this run
-    ctx.context.training_results[experiment_id] = result
+    ctx.context.training_results[experiment_id] = training_result #result   ########################commented out result to replace with a TrainingResult object
 
     # 3. Experiment completes
     update_stage(
@@ -138,15 +157,23 @@ recommending deployment.
         run_id=experiment_id,
         status="COMPLETED",
         message="Training completed",
-        result={"artifact_path": gcs_uri, "metrics": result.metrics},
-    )
+        #result= {"artifact_path": gcs_uri, "metrics": result.metrics},   ################replaced out since result is already provided above
+        result= {"metrics": training_result.metrics, "model_gcs_uri": training_result.model_gcs_uri}    #################replacement since the results are saved in W&B
+        )  
+
     # save_memory(ctx.context.memory)
-    # Return only summary to LLM
+    # Return only summary to LLM       
     return {
-        "experiment_id": experiment_id,
-        "artifact_path": gcs_uri,
-        "metrics": result.metrics
+        "experiment_id": experiment_id,   
+        "status": "COMPLETED",  #optional
+        #"artifact_path": gcs_uri,    #################################### commented out since results are not saved in GCS but in W&B
+         "metrics": training_result.metrics,
+         "hyperparameters": training_result.hyperparameters, #optional
+         "model_gcs_uri": training_result.model_gcs_uri, #optional
     }
+
+
+
 
 import sys
 if main := __name__ == "__main__":
@@ -212,7 +239,7 @@ if main := __name__ == "__main__":
                 hyperparameter_search=HyperparameterSearch(alpha=[]),
                 max_trials=1,
                 evidence_refs=["model_degradation_001"],
-                training_config=config
+                training_config=json.loads(config) ########################very important for no errors with pydantic
             )
             import os
             SUPABASE_URL= os.environ.get("SUPABASE_URL")

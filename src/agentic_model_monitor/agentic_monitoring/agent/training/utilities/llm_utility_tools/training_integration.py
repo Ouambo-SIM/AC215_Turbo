@@ -27,7 +27,7 @@ def submit_experiment(
 
     # 2. Complete the configuration
     config = {
-        **training_config,
+        **training_config.model_dump(),
         "experiment_id": experiment_id,
         "data_uri": data_uri
     }
