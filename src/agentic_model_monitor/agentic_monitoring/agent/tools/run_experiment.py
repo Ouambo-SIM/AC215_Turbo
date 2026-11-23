@@ -11,6 +11,7 @@ import pandas as pd
 from .trainer import train_regression
 from datetime import datetime
 from .save_training_result import save_result
+from ..training.sample_preprocessor import preprocessor_builder
 
 # @function_tool
 # def run_experiment(config: ExperimentConfig) -> dict:
@@ -58,7 +59,7 @@ recommending deployment.
         status="STARTED",
         message="Starting same-model retraining",
     )
-    save_memory(ctx.context.memory)
+    # save_memory(ctx.context.memory)
     # validated_config = validate_experiment_config(spec)
    
     # 2. Experiment progresses
@@ -69,7 +70,7 @@ recommending deployment.
         status="IN_PROGRESS",
         message="Training model",
     )
-    save_memory(ctx.context.memory)
+    # save_memory(ctx.context.memory)
     
     
     # Execute training
@@ -104,8 +105,20 @@ recommending deployment.
                 
     result= wait_for_experiment(experiment_id= experiment_id, execution_name=execution_name, poll_interval = 15,
                                 timeout = 1800)
-
+    print(result)
     model= load_experiment_model(experiment_id)
+    print(model)
+    '''
+    export AGENT_SA="training-runner@ac215-507918.iam.gserviceaccount.com"
+    gcloud auth login
+    gcloud config set project ac215-507918
+    gcloud config set auth/impersonate_service_account "$AGENT_SA"
+    gcloud auth application-default login --impersonate-service-account="$AGENT_SA"
+
+    lailasomhana@gmail.com
+    '''
+
+
 
     ####################################
 
@@ -127,7 +140,7 @@ recommending deployment.
         message="Training completed",
         result={"artifact_path": gcs_uri, "metrics": result.metrics},
     )
-    save_memory(ctx.context.memory)
+    # save_memory(ctx.context.memory)
     # Return only summary to LLM
     return {
         "experiment_id": experiment_id,
