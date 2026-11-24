@@ -17,6 +17,7 @@ docker build -t "$IMAGE_NAME" -f "$BASE_DIR/Dockerfile" "$BASE_DIR"
 docker run --rm --name "$IMAGE_NAME" -ti \
   -v "$BASE_DIR/../../../secrets:/app/secrets" \
   -v "$BASE_DIR/agentic_monitoring:/app/agentic_monitoring" \
+  -v "$HOME/.config/gcloud/application_default_credentials.json:/app/adc.json" \
   -e GOOGLE_APPLICATION_CREDENTIALS="/app/adc.json" \
   -e GOOGLE_CLOUD_PROJECT="ac215-507918" \
   -e GCS_BUCKET_NAME="$GS_BUCKET" \

@@ -60,7 +60,7 @@ recommending deployment.
         status="STARTED",
         message="Starting same-model retraining",
     )
-    # save_memory(ctx.context.memory)
+    save_memory(ctx.context.memory)
     # validated_config = validate_experiment_config(spec)
    
     # 2. Experiment progresses
@@ -71,7 +71,7 @@ recommending deployment.
         status="IN_PROGRESS",
         message="Training model",
     )
-    # save_memory(ctx.context.memory)
+    save_memory(ctx.context.memory)
     
     
     # Execute training
@@ -161,7 +161,7 @@ recommending deployment.
         result= {"metrics": training_result.metrics, "model_gcs_uri": training_result.model_gcs_uri}    #################replacement since the results are saved in W&B
         )  
 
-    # save_memory(ctx.context.memory)
+    save_memory(ctx.context.memory)
     # Return only summary to LLM       
     return {
         "experiment_id": experiment_id,   
