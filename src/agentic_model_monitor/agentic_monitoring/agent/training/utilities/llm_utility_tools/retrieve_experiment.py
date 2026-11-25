@@ -4,7 +4,7 @@ import tempfile
 from pathlib import Path
 import joblib
 from google.cloud import storage
-
+from ....tools.impersonation import impersonate
 
 import pandas as pd
 import wandb
@@ -122,7 +122,7 @@ def load_experiment_model(experiment_id: str):
 
         local_model_path = Path(temp_dir) / "model.joblib"
 
-        client = storage.Client()
+        client, _ = impersonate("training-runner@ac215-507918.iam.gserviceaccount.com",'ac215-507918')
         blob = client.bucket(bucket_name).blob(blob_name)
 
         blob.download_to_filename(str(local_model_path))

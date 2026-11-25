@@ -6,10 +6,12 @@ from pathlib import Path
 from ..schemas.training_result_spec import TrainingResult
 import numpy as np
 import pandas as pd
-from sklearn.metrics import mean_absolute_error
+from sklearn.metrics import mean_absolute_error,mean_squared_error
 from .inference import predict_regression
 from .read_training_result import load_experiment_results
-
+from ..training.utilities.llm_utility_tools.retrieve_experiment import load_experiment_model
+from ..training.utilities.llm_utility_tools.read_reference_model import load_pipeline_from_gcs
+from ..schemas.memory_spec import IncidentMemory  
       ####################################################commented out to facilitate integration
 # def compare_models(
 #     baseline: TrainingResult,
@@ -58,21 +60,6 @@ from .read_training_result import load_experiment_results
 #         # ),
 #     }
 
-
-
-# def evaluate_experiment(ctx: RunContextWrapper[MonitoringContext], experiment_id: str) -> dict:
-#     """Evaluate a completed experiment against its baseline."""
-#     # Load the results of the experiment and its baseline
-#     baseline = load_experiment_results("production_latest")
-#     candidate = load_experiment_results(experiment_id, ctx.context.incident)
-#     if baseline is None or candidate is None:
-#         return {"error": "Baseline or candidate results not found."}
-#     data = ctx.context.data
-#     return compare_models(
-#         baseline=baseline,
-#         candidate=candidate,
-#         data=data
-#     )
 
 
 ############################################### These work well with the training integration
@@ -152,7 +139,24 @@ def compare_models(
         "candidate_better": candidate_rmse < baseline_rmse,
     }
 #################################################################
-
+def evaluate_experiment(ctx: RunContextWrapper[MonitoringContext], experiment_id: str) -> dict:
+    """Evaluate a completed experiment against its baseline."""
+    # Load the results of the experiment and its baseline
+    # baseline = load_experiment_results("production_latest")
+    # candidate = load_experiment_results(experiment_id, ctx.context.incident)
+    baseline = load_pipeline_from_gcs()
+    candidate = load_experiment_model(experiment_id)
+    if baseline and candidate:
+        print("Models are loaded")
+    if baseline is None or candidate is None:
+        return {"error": "Baseline or candidate results not found."}
+    data = ctx.context.data
+    return compare_models(
+        baseline_model = baseline,
+        candidate_model = candidate,
+        data= data,
+        target_column = 'sales_quantity',
+    )
 
 import sys
 if main := __name__ == "__main__":
@@ -160,8 +164,14 @@ if main := __name__ == "__main__":
         debug = sys.argv[1]
         if debug == "debug":
             print("Running in debug mode. Using local data and skipping cloud job submission.")
-            experiment_id = '202611110033_ae09bd04e325'
-            ctx = RunContextWrapper(MonitoringContext(data=None, incident="202611110033"))
+            experiment_id = '202611230555_d6c64b79c629'
+            import os
+            SUPABASE_URL= os.environ.get("SUPABASE_URL")
+            SUPABASE_KEY= os.environ.get("SUPABASE_SERVICE_ROLE_KEY")
+            from .raw_data import get_supabase_data
+            data = get_supabase_data(SUPABASE_URL, SUPABASE_KEY)
+            ctx = RunContextWrapper(MonitoringContext(data=data, incident="202611110033",
+                                            memory= None))
             print(f"Evaluating experiment: {experiment_id}")
             results = evaluate_experiment(ctx, experiment_id)
             print(results)

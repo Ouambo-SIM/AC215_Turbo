@@ -11,14 +11,6 @@ logger = logging.getLogger(__name__)
 import os
 from .impersonation import impersonate 
 
-def is_cloud_run():
-    return bool(os.getenv("K_SERVICE"))
-
-if is_cloud_run():
-    print("Running on Google Cloud Run")
-else:
-    print("Running locally")
-
 class GSBucketSync:
     """Synchronous Google Cloud Storage operations.
 
@@ -38,29 +30,10 @@ class GSBucketSync:
         project_ID : str
 
     ):
-        def is_google_cloud_run():
-            return bool(
-                os.getenv("K_SERVICE") or
-                os.getenv("CLOUD_RUN_JOB")
-            )
-        
-        self.bucket_name = bucket_name
-
-        if not is_google_cloud_run():
-            print(f"Using impersonation to access project {project_ID} bucket {bucket_name}")
-            self.client = storage.Client(
-                        project=project_ID,
-                        credentials=impersonate(
-                            "ac215-final-project@apcpmp215.iam.gserviceaccount.com"
-                        ),
-                    )
-            
-            
-        else:
-            # Cloud Run uses its attached service account.
-            self.client = storage.Client()
-
+  
+        self.client, _ = impersonate('ac215-final-project@apcpmp215.iam.gserviceaccount.com',project_ID)
         self.bucket = self.client.bucket(bucket_name)
+        self.bucket_name = bucket_name
 
     def write_text_to_bucket(
         self,

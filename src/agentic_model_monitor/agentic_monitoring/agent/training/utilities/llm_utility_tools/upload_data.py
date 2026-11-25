@@ -4,7 +4,7 @@ import re
 
 import pandas as pd
 from google.cloud import storage
-
+from ....tools.impersonation import impersonate
 
 
 
@@ -30,7 +30,8 @@ def upload_training_data(
     blob_name = f"data/{experiment_id}.csv"
 
     # 4. Initialize GCS client
-    client = storage.Client()
+    # client = storage.Client()
+    client, _ = impersonate("training-runner@ac215-507918.iam.gserviceaccount.com",'ac215-507918')
     bucket = client.bucket(BUCKET_NAME)
     blob = bucket.blob(blob_name)
 

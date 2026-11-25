@@ -1,6 +1,6 @@
 import json
 from google.cloud import storage
-
+from ....tools.impersonation import impersonate
 
 
 def upload_training_config(experiment_id: str, config: dict) -> str:
@@ -24,7 +24,7 @@ def upload_training_config(experiment_id: str, config: dict) -> str:
     blob_name = f"training-configs/{experiment_id}.json"
 
     # Initialize GCS client
-    client = storage.Client()
+    client, _ = impersonate("training-runner@ac215-507918.iam.gserviceaccount.com",'ac215-507918')
 
     # Reference the bucket and destination object
     bucket = client.bucket(bucket_name)

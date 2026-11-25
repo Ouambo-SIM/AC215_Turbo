@@ -33,7 +33,7 @@ from uuid import uuid4
 from typing import Any, Literal
 from pydantic import BaseModel, Field, field_validator, ValidationError, model_validator
 import os
-
+from ...tools.impersonation import impersonate
 
 
 def GridSearchCV_XGB_early_stopping_Regression( estimator, param_grid, 
@@ -404,7 +404,8 @@ def MLpipe_TimeSeriesSplit_RMSE(X, y, preprocessor, ML_algo, param_grid,
 
 
 def load_data_from_gcs(bucket_name, file_path, target_column, time_column=None):
-    client = storage.Client()
+    client, _ = impersonate("training-runner@ac215-507918.iam.gserviceaccount.com",'ac215-507918')
+      
 
     bucket = client.bucket(bucket_name)
     blob = bucket.blob(file_path)
@@ -433,7 +434,8 @@ def load_json_from_gcs(config_uri):
 
     bucket_name, file_path = config_uri[5:].split("/", 1)
 
-    client = storage.Client()
+    client, _ = impersonate("training-runner@ac215-507918.iam.gserviceaccount.com",'ac215-507918')
+      
     blob = client.bucket(bucket_name).blob(file_path)
 
     return json.loads(blob.download_as_text())
@@ -653,7 +655,8 @@ def run_training(
             joblib.dump(best_model, local_model_path)
 
             # Upload to GCS
-            client = storage.Client()
+            client, _ = impersonate("training-runner@ac215-507918.iam.gserviceaccount.com",'ac215-507918')
+              
             bucket = client.bucket(bucket_name)
             blob = bucket.blob(output_path)
 

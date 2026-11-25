@@ -1,10 +1,6 @@
 
-import asyncio
-import json
-import os
-import subprocess
-
-from agents import function_tool
+from google.cloud import run_v2
+from ...tools.impersonation import impersonate
 
 
 def execute_training_job(config_uri: str) -> dict:
@@ -14,9 +10,11 @@ def execute_training_job(config_uri: str) -> dict:
     This function submits the job but does not wait for
     model training to finish.
     """
-                                                ##########remind yoseph and carlita to set these environment variables
-                                                #    when running the training tool , and the agent's service account will need the 
-                                                #          following permission set in the job on my account :  roles/run.jobsExecutorWithOverrides
+
+    # Reminder: Yoseph and Carlita must configure the required
+    # environment variables and grant the agent service account
+    # roles/run.jobsExecutorWithOverrides on the training job.
+
     project_id = "ac215-507918"
     region = "us-central1"
     job_name = "forecasting-training-job"
@@ -31,55 +29,50 @@ def execute_training_job(config_uri: str) -> dict:
     if not config_uri.endswith(".json"):
         raise ValueError("Training configuration must be JSON")
 
-    command = [
-        "gcloud",
-        "run",
-        "jobs",
-        "execute",
-        job_name,
-        f"--project={project_id}",
-        f"--region={region}",
-        f"--update-env-vars=TRAINING_CONFIG_URI={config_uri}",
-        "--async",
-        "--format=json"
-    ]
-
-    result = subprocess.run(
-        command,
-        check=False,
-        capture_output=True,
-        text=True,
-        timeout=120
+    _,credentials = impersonate(
+        "training-runner@ac215-507918.iam.gserviceaccount.com",project_id
     )
-    print("STDOUT:", result.stdout)
-    print("STDERR:", result.stderr)
-    print("Return code:", result.returncode)
 
-    if result.returncode != 0:
-        raise RuntimeError(
-            f"Cloud Run Job execution failed: {result.stderr}"
-        )
+    client = run_v2.JobsClient(credentials=credentials)
 
-    # The exact output shape depends on the gcloud response.
-    try:
-            execution = json.loads(result.stdout)
-    except json.JSONDecodeError as exc:
-            raise RuntimeError(
-                "Cloud Run returned an unexpected response. "
-             "Check whether the execution was created before retrying."
-                ) from exc
+    full_job_name = (
+        f"projects/{project_id}/locations/{region}/jobs/{job_name}"
+    )
 
-    execution_name = (
-            execution.get("metadata", {}).get("name")
-            or execution.get("name")
+    request = run_v2.RunJobRequest(
+        name=full_job_name,
+        overrides=run_v2.RunJobRequest.Overrides(
+            container_overrides=[
+                run_v2.RunJobRequest.Overrides.ContainerOverride(
+                    env=[
+                        run_v2.EnvVar(
+                            name="TRAINING_CONFIG_URI",
+                            value=config_uri
+                        )
+                    ]
                 )
+            ]
+        )
+    )
 
+    # Submit asynchronously; do not wait for training completion.
+    operation = client.run_job(request=request, timeout=120)
+
+    # Cloud Run provides execution information in operation metadata.
+    metadata = operation.metadata
+    execution = (
+        run_v2.Execution.to_dict(metadata)
+        if metadata is not None
+        else {}
+    )
+
+    execution_name = execution.get("name")
 
     if not execution_name:
         raise RuntimeError(
             "Cloud Run did not return an execution name. "
             "Check existing executions before resubmitting."
-     )
+        )
 
     execution_name = execution_name.rsplit("/", 1)[-1]
 
@@ -90,7 +83,6 @@ def execute_training_job(config_uri: str) -> dict:
         "execution": execution,
         "execution_name": execution_name
     }
-
 
 
 def get_training_job_status(execution_name: str) -> dict:
@@ -105,52 +97,44 @@ def get_training_job_status(execution_name: str) -> dict:
 
     project_id = "ac215-507918"
     region = "us-central1"
+    job_name = "forecasting-training-job"
 
-    command = [
-        "gcloud",
-        "run",
-        "jobs",
-        "executions",
-        "describe",
-        execution_name,
-        f"--project={project_id}",
-        f"--region={region}",
-        "--format=json"
-    ]
-
-    result = subprocess.run(
-        command,
-        capture_output=True,
-        text=True,
-        check=True,
-        timeout=120  ### check maybe
+    _,credentials = impersonate(
+        "training-runner@ac215-507918.iam.gserviceaccount.com",project_id
     )
 
-    execution = json.loads(result.stdout)
-
-    # Cloud Run execution completion condition
-    conditions = execution.get("status", {}).get(
-        "conditions",
-        execution.get("conditions", [])
+    client = run_v2.ExecutionsClient(
+        credentials=credentials,
+        transport="rest"
     )
 
-    for condition in conditions:
-        if condition.get("type") == "Completed":
+    full_execution_name = (
+        f"projects/{project_id}/locations/{region}/jobs/"
+        f"{job_name}/executions/{execution_name}"
+    )
 
-            state = condition.get("state")
-            legacy_status = condition.get("status")
+    execution = client.get_execution(
+        name=full_execution_name,
+        timeout=120
+    )
 
-            if state == "CONDITION_SUCCEEDED" or legacy_status == "True":
+    # Check Cloud Run execution completion condition
+    for condition in execution.conditions:
+        if condition.type_ == "Completed":
+
+            if condition.state == run_v2.Condition.State.CONDITION_SUCCEEDED:
                 status = "COMPLETED"
-            elif state == "CONDITION_FAILED" or legacy_status == "False":
+
+            elif condition.state == run_v2.Condition.State.CONDITION_FAILED:
                 status = "FAILED"
+
             else:
                 status = "RUNNING"
 
             return {
                 "status": status,
                 "execution_name": execution_name,
-                "message": condition.get("message")
+                "message": condition.message or None
             }
 
     return {
