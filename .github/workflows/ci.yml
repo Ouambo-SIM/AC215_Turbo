@@ -1,0 +1,35 @@
+name: CI
+
+# Run on every push and every pull request
+on:
+  push:
+  pull_request:
+
+jobs:
+  api:
+    name: API lint and tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: src/frontend.M4/src/api
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: src/frontend.M4/src/api/requirements-test.txt
+
+      - name: Install dependencies
+        run: |
+          pip install -r requirements-test.txt
+          pip install ruff
+
+      - name: Lint
+        run: ruff check .
+
+      - name: Run API tests
+        run: python -m pytest -v
