@@ -1,5 +1,5 @@
 # Turbo: two separate containers.
-#   frontend   (src/frontend/)  nginx + Turbo.html       -> http://localhost:8080
+#   frontend   (src/frontend/)  nginx + dashboard        -> http://localhost:8080
 #   turbo-api  (src/api/)       FastAPI + the agent      -> only reachable through the frontend
 #
 #   gcloud auth application-default login      # once: your Google login for the shared bucket

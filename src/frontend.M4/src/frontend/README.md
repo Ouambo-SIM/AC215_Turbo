@@ -8,7 +8,10 @@ The dashboard and the API are **two separate containers**, each in its own folde
 
 | Path | Container | Purpose |
 |---|---|---|
-| [`src/frontend/Turbo.html`](Turbo.html) | frontend | The dashboard: upload, evaluation results, experiment, decision and final result. |
+| [`src/frontend/index.html`](index.html) | frontend | The dashboard page (markup only): upload, evaluation results, experiment, decision and final result. |
+| [`src/frontend/css/styles.css`](css/styles.css) | frontend | All the dashboard's styles. |
+| [`src/frontend/js/`](js/) | frontend | The dashboard's code, one file per job (see "Code organization" below). |
+| [`src/frontend/tests/`](tests/) | – | Unit and end-to-end tests (Playwright) with a fake API. |
 | [`src/frontend/nginx.conf`](nginx.conf) | frontend | Serves the dashboard and forwards every `/api/` request to the API container. |
 | [`src/frontend/Dockerfile`](Dockerfile) | frontend | `nginx:alpine` image with the dashboard and the nginx configuration. |
 | [`src/api/turbo_api.py`](../api/turbo_api.py) | turbo-api | FastAPI bridge: receives the dashboard's requests and runs the monitoring agent. |
@@ -18,7 +21,7 @@ The dashboard and the API are **two separate containers**, each in its own folde
 
 ## User interface and primary user flow
 
-The design started as the MS1/MS2 mockup (`Turbo.html` with sample data) and is now connected to the real agent through the API. The screens below show the main flow, one screenshot per step. The left sidebar is a stepper that marks where the user is: Upload model → Evaluate → Experiment → Decide → Final result.
+The design started as the MS1/MS2 mockup (a single `Turbo.html` file with sample data, later split into `index.html`, `css/` and `js/`) and is now connected to the real agent through the API. The screens below show the main flow, one screenshot per step. The left sidebar is a stepper that marks where the user is: Upload model → Evaluate → Experiment → Decide → Final result.
 
 | Step | Screen | What the user does | What the system does |
 |---|---|---|---|
@@ -51,13 +54,46 @@ The design started as the MS1/MS2 mockup (`Turbo.html` with sample data) and is 
 ### 7. Final result
 ![Final result](screenshots/7_final.png)
 
-Screenshots were taken from `Turbo.html` with an example agent response (based on a real run: drift in `month` and `event_name_1`, MAE up 8.75%). The experiment numbers are illustrative.
+Screenshots were taken from the dashboard (`index.html`) with an example agent response (based on a real run: drift in `month` and `event_name_1`, MAE up 8.75%). The experiment numbers are illustrative.
+
+## Code organization
+
+The dashboard is plain HTML, CSS and JavaScript (no build step). Each file has one job:
+
+```
+src/frontend/
+├── index.html          page markup only
+├── css/styles.css      all styles
+├── js/
+│   ├── config.js       API address and the shared state object
+│   ├── helpers.js      small helpers (DOM lookup, HTML escaping, labels)
+│   ├── api.js          requests to the API and job polling
+│   ├── ui.js           toasts, step list, loading screen
+│   ├── render.js       drawing findings, recommendation, experiments, final result
+│   ├── flow.js         the user flow: evaluate, experiment, approve / reject
+│   └── upload.js       the upload window and file checks
+├── tests/              unit and end-to-end tests (Playwright) + a fake API
+├── Dockerfile          nginx image with the files above
+└── nginx.conf          serves the page and forwards /api/ to the API
+```
+
+The scripts are loaded in the order shown in `index.html`: each file uses what the ones above it define.
+
+## Tests
+
+| What | Where | Run it |
+|---|---|---|
+| API tests (pytest): health, upload, decisions, agent jobs, with the agent faked | `src/api/tests/` | `cd src/api && pip install -r requirements-test.txt && python -m pytest -v` |
+| Dashboard unit tests: the helper functions | `src/frontend/tests/unit.spec.js` | `cd src/frontend && npm install && npx playwright install chromium && npm test` |
+| Dashboard end-to-end tests: a real browser clicks through the flow against a fake API | `src/frontend/tests/e2e.spec.js` | same command as above |
+
+The tests do not call the real agent, OpenAI, Supabase or Google Cloud, so they need no keys and run in seconds. They run automatically on every push and pull request (see `.github/workflows/ci.yml`).
 
 ## How the pieces connect
 
 ```mermaid
 flowchart LR
-    A["Browser<br/>Turbo.html"] -->|/api/...| B["frontend container (src/frontend)<br/>nginx + Turbo.html"]
+    A["Browser<br/>index.html + css + js"] -->|/api/...| B["frontend container (src/frontend)<br/>nginx + dashboard files"]
     B --> C["turbo-api container (src/api)<br/>turbo_api.py"]
     C -->|python -m agentic_monitoring.main| D["Monitoring agent"]
     D --> E["Supabase<br/>sales_records"]

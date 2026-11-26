@@ -67,3 +67,27 @@ jobs:
           name: playwright-report
           path: src/frontend.M4/src/frontend/playwright-report
           if-no-files-found: ignore
+
+  frontend-image:
+    name: Build the frontend container
+    runs-on: ubuntu-latest
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v4
+
+      - name: Build the image
+        run: docker build -t turbo-frontend src/frontend.M4/src/frontend
+
+      - name: Start it and fetch the page, styles and scripts
+        run: |
+          docker run -d --name turbo-frontend -p 8080:80 -e API_UPSTREAM=http://localhost:9 turbo-frontend
+          curl -fsS --retry 10 --retry-delay 1 --retry-connrefused http://localhost:8080/ -o index.html
+          grep -q "Turbo" index.html
+          curl -fsS http://localhost:8080/css/styles.css -o /dev/null
+          for f in config helpers api ui render flow upload; do
+            curl -fsS "http://localhost:8080/js/$f.js" -o /dev/null
+          done
+
+      - name: Show the container log if something failed
+        if: failure()
+        run: docker logs turbo-frontend

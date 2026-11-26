@@ -12,7 +12,7 @@ async function uploadModel(page, file = modelFile()) {
 test.describe("start screen", () => {
   test("shows the empty state before any model is uploaded", async ({ page }) => {
     await installFakeApi(page);
-    await page.goto("/Turbo.html");
+    await page.goto("/index.html");
 
     await expect(page.locator("#emptyState")).toBeVisible();
     await expect(page.locator("#recEmpty")).toBeVisible();
@@ -24,7 +24,7 @@ test.describe("start screen", () => {
 test.describe("upload window", () => {
   test.beforeEach(async ({ page }) => {
     await installFakeApi(page);
-    await page.goto("/Turbo.html");
+    await page.goto("/index.html");
     await page.click("#openUploadModalBtn");
   });
 
@@ -57,7 +57,7 @@ test.describe("upload window", () => {
 test.describe("main flow", () => {
   test("shows a loading screen while the model is uploaded and evaluated", async ({ page }) => {
     await installFakeApi(page, { uploadDelayMs: 1000 });
-    await page.goto("/Turbo.html");
+    await page.goto("/index.html");
     await uploadModel(page);
 
     await expect(page.locator("#loadingState")).toBeVisible();
@@ -68,7 +68,7 @@ test.describe("main flow", () => {
 
   test("shows the evaluation results and the recommendation", async ({ page }) => {
     await installFakeApi(page);
-    await page.goto("/Turbo.html");
+    await page.goto("/index.html");
     await uploadModel(page);
 
     await expect(page.locator("#evaluationView")).toBeVisible();
@@ -83,7 +83,7 @@ test.describe("main flow", () => {
 
   test("runs an experiment, then approves the new model", async ({ page }) => {
     const { calls } = await installFakeApi(page);
-    await page.goto("/Turbo.html");
+    await page.goto("/index.html");
     await uploadModel(page);
     await page.click("#startExperimentBtn");
 
@@ -101,7 +101,7 @@ test.describe("main flow", () => {
 
   test("keeps the current model when the user does not approve", async ({ page }) => {
     const { calls } = await installFakeApi(page);
-    await page.goto("/Turbo.html");
+    await page.goto("/index.html");
     await uploadModel(page);
     await page.click("#startExperimentBtn");
     await page.click("#rejectBtn");
@@ -114,7 +114,7 @@ test.describe("main flow", () => {
 test.describe("error states", () => {
   test("shows the server's message when the upload fails", async ({ page }) => {
     await installFakeApi(page, { uploadError: { status: 400, detail: "Upload a .joblib or .pkl model file." } });
-    await page.goto("/Turbo.html");
+    await page.goto("/index.html");
     await uploadModel(page);
 
     await expect(page.locator("#toastWrap")).toContainText("Evaluation failed: Upload a .joblib or .pkl model file.");
@@ -123,7 +123,7 @@ test.describe("error states", () => {
 
   test("tells the user when the server cannot be reached", async ({ page }) => {
     await installFakeApi(page, { serverDown: true });
-    await page.goto("/Turbo.html");
+    await page.goto("/index.html");
     await uploadModel(page);
 
     await expect(page.locator("#toastWrap")).toContainText("reach the Turbo server");
@@ -132,7 +132,7 @@ test.describe("error states", () => {
 
   test("disables Approve when the experiment did not produce a model", async ({ page }) => {
     await installFakeApi(page, { experiment: FAILED_EXPERIMENT });
-    await page.goto("/Turbo.html");
+    await page.goto("/index.html");
     await uploadModel(page);
     await page.click("#startExperimentBtn");
 
@@ -143,7 +143,7 @@ test.describe("error states", () => {
 
   test("warns when an approved model could not be replaced", async ({ page }) => {
     await installFakeApi(page, { modelPromoted: false });
-    await page.goto("/Turbo.html");
+    await page.goto("/index.html");
     await uploadModel(page);
     await page.click("#startExperimentBtn");
     await page.click("#approveBtn");

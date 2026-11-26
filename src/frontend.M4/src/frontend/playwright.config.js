@@ -10,10 +10,10 @@ module.exports = defineConfig({
     baseURL: "http://localhost:4173",
     trace: "retain-on-failure",
   },
-  // Serves Turbo.html on a local port while the tests run (no Docker, no real API).
+  // Serves index.html on a local port while the tests run (no Docker, no real API).
   webServer: {
     command: "python3 -m http.server 4173",
-    url: "http://localhost:4173/Turbo.html",
+    url: "http://localhost:4173/index.html",
     reuseExistingServer: !process.env.CI,
   },
 });

@@ -1,5 +1,5 @@
 """
-Turbo API: the bridge between the Turbo dashboard (Turbo.html) and the monitoring agent.
+Turbo API: the bridge between the Turbo dashboard (index.html) and the monitoring agent.
 
 Each button runs the agent exactly as you would from the terminal:
 
@@ -13,7 +13,7 @@ Put this file next to the `agentic_monitoring/` folder (src/agentic_model_monito
     export SUPABASE_URL=...  SUPABASE_KEY=...  OPENAI_API_KEY=...
     uvicorn turbo_api:app --host 0.0.0.0 --port 8080
 
-Endpoints (the ones Turbo.html calls):
+Endpoints (the ones the dashboard calls):
     GET  /health
     POST /models/upload   (file)   -> {model_version, model_uri}
     POST /evaluations              -> {job_id}      runs the agent

@@ -1,9 +1,9 @@
-// Unit tests: the small helper functions inside Turbo.html, one at a time.
+// Unit tests: the small helper functions inside the dashboard's JavaScript (js/), one at a time.
 // They run in a real browser page, so they test the exact code the dashboard ships with.
 const { test, expect } = require("@playwright/test");
 
 test.beforeEach(async ({ page }) => {
-  await page.goto("/Turbo.html");
+  await page.goto("/index.html");
 });
 
 test.describe("esc (HTML escaping)", () => {
