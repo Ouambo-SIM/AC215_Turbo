@@ -3,7 +3,7 @@ from .data_profile import data_profile
 from .drift_detect import detect_data_drift ,detect_model_degradation
 from .run_experiment import run_experiment
 from .evaluate_experiment import evaluate_experiment
-from .eda import feature_eda
+from .EDA import feature_eda
 from .configs import get_experiment_policy
 
 MONITORING_TOOLS = [

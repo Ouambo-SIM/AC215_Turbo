@@ -44,6 +44,8 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.error
+import urllib.request
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -61,6 +63,9 @@ BASELINE_PATH = Path(os.getenv("BASELINE_MODEL_PATH",
                                str(ARTIFACTS_DIR / "production_latest" / "training_result.joblib")))
 AGENT_COMMAND = [sys.executable, "-m", "agentic_monitoring.main"]
 AGENT_TIMEOUT_S = int(os.getenv("AGENT_TIMEOUT_SECONDS", "900"))   # 15 minutes
+# Optional: URL of the deployed agent service (agentic_monitoring/app.py, endpoint POST /run).
+# Empty = run the agent as a subprocess next to this file (the default).
+AGENT_URL = os.getenv("AGENT_URL", "").strip().rstrip("/")
 MAX_UPLOAD_MB = 150
 ALLOWED_EXTENSIONS = (".joblib", ".pkl")
 REGISTRY_PATH = ARTIFACTS_DIR / "registry.json"
@@ -147,40 +152,134 @@ def _decision_files() -> dict[Path, float]:
     return {p: p.stat().st_mtime for p in ARTIFACTS_DIR.glob("*/agent_decision.json")}
 
 
-def _parse_last_json(text: str) -> dict | None:
-    """Fallback: the agent also prints the decision; take the last JSON object in stdout."""
+def _json_objects_from_end(text: str):
+    """Yield the JSON objects found in `text`, last one first."""
     end = text.rfind("}")
     while end != -1:
         start = text.rfind("{", 0, end)
+        found = None
         while start != -1:
             try:
-                return json.loads(text[start:end + 1])
+                found = (json.loads(text[start:end + 1]), start)
+                break
             except ValueError:
                 start = text.rfind("{", 0, start)
-        end = text.rfind("}", 0, end)
+        if found:
+            yield found[0]
+            end = text.rfind("}", 0, found[1])      # continue before this object
+        else:
+            end = text.rfind("}", 0, end)
+
+
+def _parse_last_json(text: str) -> dict | None:
+    """The last JSON object in the text, or None."""
+    return next(_json_objects_from_end(text), None)
+
+
+def _decision_from_text(text: str) -> dict | None:
+    """The agent prints its decision at the end of its output. Take the last JSON object that
+    looks like a decision (has an incident_id or a recommendation), ignoring other JSON in the logs."""
+    for obj in _json_objects_from_end(text):
+        if "incident_id" in obj or "recommendation" in obj:
+            return obj
     return None
 
 
-def run_agent() -> dict:
-    """Run `python -m agentic_monitoring.main` and return its agent_decision.json."""
-    gcs_pull_shared_state()            # the agent must see the team's current production model
+def _agent_env() -> dict:
+    """Environment for the agent. The agent's main.py reads SUPABASE_SERVICE_ROLE_KEY and
+    GCS_BUCKET_NAME, while this API (and docker-compose) use SUPABASE_KEY and GS_BUCKET:
+    accept both, and never override a value that is already set."""
+    env = os.environ.copy()
+    if env.get("SUPABASE_KEY"):
+        env.setdefault("SUPABASE_SERVICE_ROLE_KEY", env["SUPABASE_KEY"])
+    if GS_BUCKET:
+        env.setdefault("GCS_BUCKET_NAME", GS_BUCKET)
+    return env
+
+
+def _save_decision(result: dict) -> None:
+    """Keep artifacts/<incident_id>/agent_decision.json locally (POST /decisions reads it to find
+    the candidate model) and sync it to the bucket. The agent itself only writes to the bucket."""
+    incident_id = _safe_id(str(result.get("incident_id") or ""))
+    if not incident_id:
+        return
+    path = ARTIFACTS_DIR / incident_id / "agent_decision.json"
+    if not path.exists():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(result, indent=2), encoding="utf-8")
+    gcs_upload([path.parent])
+
+
+def _run_agent_subprocess() -> dict:
+    """Run `python -m agentic_monitoring.main` next to this file and collect its decision."""
     before = _decision_files()
     started = time.time()
-    proc = subprocess.run(AGENT_COMMAND, cwd=APP_DIR, env=os.environ.copy(),
+    proc = subprocess.run(AGENT_COMMAND, cwd=APP_DIR, env=_agent_env(),
                           capture_output=True, text=True, timeout=AGENT_TIMEOUT_S)
     if proc.returncode != 0:
         tail = (proc.stderr or proc.stdout or "").strip().splitlines()[-5:]
         raise RuntimeError("The agent stopped with an error: " + " | ".join(tail))
 
-    # The newest agent_decision.json written during this run
+    # 1) a decision file written locally during this run
     written = [p for p, m in _decision_files().items() if m >= started - 1 and before.get(p) != m]
     if written:
         newest = max(written, key=lambda p: p.stat().st_mtime)
         gcs_upload([newest.parent])    # artifacts/<incident_id>/ (decision + any candidate model)
         return json.loads(newest.read_text(encoding="utf-8"))
-    result = _parse_last_json(proc.stdout)
+    # 2) the decision the agent prints at the end of its output
+    result = _decision_from_text(proc.stdout)
     if result is None:
         raise RuntimeError("The agent finished but no agent_decision.json was found.")
+    return result
+
+
+def _agent_service_headers() -> dict:
+    """Headers for the agent service. A private Cloud Run service needs an identity token:
+    set AGENT_ID_TOKEN (e.g. from `gcloud auth print-identity-token`) or AGENT_AUTH=google."""
+    headers = {"Accept": "application/json"}
+    token = os.getenv("AGENT_ID_TOKEN", "").strip()
+    if not token and os.getenv("AGENT_AUTH", "").lower() == "google":
+        import google.auth.transport.requests
+        import google.oauth2.id_token
+        token = google.oauth2.id_token.fetch_id_token(google.auth.transport.requests.Request(), AGENT_URL)
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    return headers
+
+
+def _run_agent_service() -> dict:
+    """Ask the deployed agent service (agentic_monitoring/app.py) to do the run: POST {AGENT_URL}/run."""
+    request = urllib.request.Request(f"{AGENT_URL}/run", data=b"", method="POST",
+                                     headers=_agent_service_headers())
+    try:
+        with urllib.request.urlopen(request, timeout=AGENT_TIMEOUT_S) as response:
+            result = json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        detail = e.read().decode("utf-8", "replace").strip()[:300]
+        raise RuntimeError(f"The agent service answered HTTP {e.code}: {detail}") from e
+    except urllib.error.URLError as e:
+        if isinstance(e.reason, TimeoutError):
+            raise subprocess.TimeoutExpired(cmd="agent service", timeout=AGENT_TIMEOUT_S) from e
+        raise RuntimeError(f"Can't reach the agent service at {AGENT_URL}: {e.reason}") from e
+    except TimeoutError as e:
+        raise subprocess.TimeoutExpired(cmd="agent service", timeout=AGENT_TIMEOUT_S) from e
+    except ValueError as e:
+        raise RuntimeError("The agent service did not return JSON.") from e
+    if not isinstance(result, dict):
+        raise RuntimeError("The agent service returned something other than a decision.")
+    return result
+
+
+def run_agent() -> dict:
+    """Run the monitoring agent once and return its decision (the AgentResponse the dashboard shows).
+
+    Where the agent runs:
+      - AGENT_URL set   -> the deployed agent service (POST /run in agentic_monitoring/app.py)
+      - AGENT_URL empty -> `python -m agentic_monitoring.main` as a subprocess next to this file
+    """
+    gcs_pull_shared_state()            # the agent must see the team's current production model
+    result = _run_agent_service() if AGENT_URL else _run_agent_subprocess()
+    _save_decision(result)
     return result
 
 
