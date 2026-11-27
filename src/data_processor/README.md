@@ -1,231 +1,300 @@
-# Data Processor — Milestone 3
+# Data Processor — Milestone 4
 
-## What does it do?
+## Overview
 
-The Data Processor prepares customer data for model training and monitoring.
+The Data Processor prepares Supabase sales records for the
+model-monitoring and training components.
 
-It:
-1. Reads sales records from Supabase.
-2. Saves a reproducible snapshot.
-3. Validates and processes the features.
-4. Produces a Parquet dataset and trainer configuration.
+For Milestone 4, we integrated directly with Yoseph's
+monitoring agent without changing its agent logic.
 
-Our M5 test processed 363 records with 1,672 features each and no missing values.
+We currently support two separate workflows:
 
-Flow:
-Supabase → Snapshot → Preprocessing → Parquet + Trainer JSON → Training / Monitoring
+1. Monitoring integration: a lightweight 56-period lag
+   DataFrame used by Yoseph's monitoring tools.
+2. Configurable preprocessing: our existing YAML-driven
+   128-lag M5 pipeline with DVC, Parquet and trainer JSON.
 
-## Project Files
+The monitoring integration is the active Milestone 4 handoff.
+The configurable workflow is retained for future training
+integration and other supported customer formats.
 
-All Python files are in `src/data_processor/`.
+## Milestone 4 — Monitoring Integration
 
-| File | Purpose |
-|---|---|
-| `config.py` | Reads and validates customer settings |
-| `supabase_source.py` | Retrieves Supabase records in batches |
-| `prepared_features.py` | Handles original M5 lag features |
-| `preprocessing.py` | Validates and processes the dataset |
-| `config_builder.py` | Generates trainer configuration |
-| `preprocessor_builder.py` | Builds the sklearn preprocessing transformer |
-| `agent_tools.py` | Tools for creating and inspecting configurations |
-| `pipeline_cli.py` | Runs snapshot and preprocessing commands |
-| `tracking.py` | W&B tracking support |
-| `gcs_store.py` | GCS configuration storage support |
-| `integration_demo.py` | Docker demo with sample records |
-| `testing/` | Unit tests |
-| `Dockerfile` | Container setup |
+### Architecture
 
-Files at the repository root:
+Supabase sales_records
+    |
+    v
+data_processor/monitoring_data.py
+    |
+    | Fetch recent records
+    | Flatten sales and price lag periods 1–56
+    | Validate records, numeric lags and timestamps
+    | Sort records chronologically
+    v
+One pandas DataFrame
+    |
+    v
+agentic_monitoring/agent/tools/raw_data.py
+    |
+    v
+Yoseph's existing MonitoringContext
+    |
+    v
+Data profiling / drift detection / agent investigation
 
-- `configs/customer_m5.yaml` — M5 source and feature settings
-- `configs/customer_raw_example.yaml` — Example for another data format
-- `configs/trainer_m5.json` — Generated trainer preprocessing configuration
-- `dvc.yaml` / `dvc.lock` — Reproducible pipeline
-- `docker-compose.dev.yml` — Docker development service
-- `.env` — Local credentials (never commit)
+### Main Files
 
-## Setup
+- monitoring_data.py
+  Shared Supabase loader, lag flattening and quality checks.
 
-Run commands from the repository root (`Agentic-Model-Maintenance`).
+- testing/test_monitoring_data_handoff.py
+  Automated tests for data preparation and import compatibility.
 
-Requirements:
-- Python 3.13
-- uv
-- Docker Desktop (for container demo)
-- Supabase access
-- Optional: W&B account and GCP access
+- ../agentic_model_monitor/agentic_monitoring/agent/tools/raw_data.py
+  Imports get_supabase_data() from our Data Processor.
 
-Install uv on macOS if needed:
+### Functions
 
-```bash
-curl -LsSf https://astral.sh/uv/install.sh | sh
-```
+get_supabase_data(SUPABASE_URL, SUPABASE_KEY, p=56, date=None)
 
-Install Python dependencies:
+Retrieves up to 1,000 recent Supabase records and returns a
+chronologically sorted pandas DataFrame.
 
-```bash
-uv sync --project src/data_processor
-```
+The date argument is retained for call compatibility but
+does not currently apply a date filter.
 
-Create a root `.env` file:
+flatten_monitoring_records(records, lag_periods=56)
 
-```dotenv
-SUPABASE_URL=https://YOUR-PROJECT-ID.supabase.co
-SUPABASE_KEY=YOUR_AUTHORIZED_API_KEY
-```
+Flattens existing nested Sales_Quantity and sell_price
+lags numbered 1 through 56.
 
-Use a backend secret only in a trusted backend environment.
-Never commit `.env`, expose credentials in screenshots, or put backend keys in frontend code.
+validate_monitoring_data(df, current_size=30)
 
-Load the environment:
+Reports basic readiness for drift detection, row count,
+lag-column count and missing lag values.
 
-```bash
-set -a
-source .env
-set +a
-export PYTHONPATH="$PWD/src"
-```
+It is a basic readiness check, not a guarantee that all
+statistical monitoring tools will succeed.
 
-## Run the Real Data Pipeline
+### Expected Data
 
-1. Retrieve Supabase data:
+Original columns are preserved, including:
+- id
+- created_at
+- wday
+- month
+- sell_price
+- other current-day features
 
-```bash
-mkdir -p data/snapshots data/processed data/reports
+Flattened historical features include:
+- Sales_Quantity_lag1 through Sales_Quantity_lag56
+- sell_price_lag1 through sell_price_lag56
 
-uv run --project src/data_processor \
-  python -m data_processor.pipeline_cli snapshot \
-  --config configs/customer_m5.yaml \
-  --output data/snapshots/customer_m5.jsonl
-```
+The current M5 dataset produces 112 lag columns.
 
-2. Preprocess the snapshot:
+This module does not train a model, generate predictions,
+or create missing historical observations.
 
-```bash
-uv run --project src/data_processor \
-  python -m data_processor.pipeline_cli preprocess \
-  --config configs/customer_m5.yaml \
-  --snapshot data/snapshots/customer_m5.jsonl \
-  --output data/processed/customer_m5.parquet \
-  --report data/reports/customer_m5.json \
-  --trainer-config configs/trainer_m5.json
-```
+### Verified Integration Results
 
-Outputs:
-- `data/snapshots/customer_m5.jsonl` — Retrieved records
-- `data/processed/customer_m5.parquet` — Processed features
-- `data/reports/customer_m5.json` — Processing report
-- `configs/trainer_m5.json` — Trainer preprocessing configuration
+Our live Supabase integration test returned:
 
-3. Verify the dataset:
+- 363 records
+- 123 total columns
+- 112 flattened lag columns
+- 0 missing lag values
+- 333 historical/reference records
+- 30 recent/current records
 
-```bash
-uv run --project src/data_processor python -c '
-import pandas as pd
-df = pd.read_parquet("data/processed/customer_m5.parquet")
-print("Rows:", len(df))
-print("Features:", len(df.columns))
-print("Missing:", int(df.isna().sum().sum()))
-'
-```
+All 9 monitoring-data unit tests passed.
 
-Our verified result:
-- 363 rows
-- 1,672 features
-- 0 missing values
+These numbers describe the tested database snapshot.
+Results can change when new records are inserted.
 
-The row count may change if Supabase data changes.
+### Setup for Teammates
 
-## Tests
+From the Git repository root:
 
-Run all unit tests:
+    cd /path/to/Agentic-Model-Maintenance
 
-```bash
-export PYTHONPATH="$PWD/src"
-uv run --project src/data_processor \
-  python -m unittest discover \
-  -s src/data_processor/testing -p "test_*.py" -v
-```
+Activate your Python environment containing pandas
+and supabase.
 
-Last tested result: 10/10 passed.
+Set the import paths:
 
-## Reproducibility with DVC
+    export PYTHONPATH="$PWD/src:$PWD/src/agentic_model_monitor"
 
-DVC tracks the snapshot and preprocessing stages.
+Load your own authorized Supabase environment variables:
 
-```bash
-export PYTHONPATH="$PWD/src"
-uv run --project src/data_processor dvc repro
-uv run --project src/data_processor dvc status
-```
+    SUPABASE_URL
+    SUPABASE_KEY
 
-For a fresh clone, initialize DVC once if `.dvc/` is not present:
+Do not commit credentials or print secret values.
 
-```bash
-uv run --project src/data_processor dvc init
-```
+### Test the Shared Import
 
-The current project has already been initialized.
+    python - <<'PY'
+    from agentic_monitoring.agent.tools.raw_data import get_supabase_data
+    from data_processor.monitoring_data import get_supabase_data as shared_loader
 
-Note: DVC confirms the pipeline is reproducible from its declared inputs; querying a live Supabase table can produce different snapshots if its contents change.
+    assert get_supabase_data is shared_loader
+    print("PASS: Monitoring agent imports the shared Data Processor")
+    PY
 
-## Docker Demo
+### Run the Automated Tests
 
-Start Docker Desktop, then run:
+From the repository root:
 
-```bash
-docker compose -f docker-compose.dev.yml build
-docker compose -f docker-compose.dev.yml run --rm data-processor
-```
+    python -m unittest \
+      src/data_processor/testing/test_monitoring_data_handoff.py -v
 
-The Docker demo processes three sample records into 1,672 features. It is not the live Supabase workflow.
+Expected result from our verified run:
 
-## Optional W&B Tracking
+    Ran 9 tests
+    OK
 
-Log into W&B, then rerun the preprocessing step with `--wandb`:
+### Test with Real Supabase Records
 
-```bash
-uv run --project src/data_processor wandb login
-```
+Run from the repository root with credentials loaded:
 
-```bash
-uv run --project src/data_processor \
-  python -m data_processor.pipeline_cli preprocess \
-  --config configs/customer_m5.yaml \
-  --snapshot data/snapshots/customer_m5.jsonl \
-  --output data/processed/customer_m5.parquet \
-  --report data/reports/customer_m5.json \
-  --trainer-config configs/trainer_m5.json \
-  --wandb
-```
+    python - <<'PY'
+    import os
 
-Check the W&B project for the logged preprocessing run. Do not upload raw customer data unless approved.
+    from agentic_monitoring.agent.tools.raw_data import get_supabase_data
+    from data_processor.monitoring_data import validate_monitoring_data
 
-## GCS and Training Handoff
+    df = get_supabase_data(
+        os.environ["SUPABASE_URL"],
+        os.environ["SUPABASE_KEY"],
+    )
 
-The two main outputs needed by model training are:
+    report = validate_monitoring_data(df)
 
-- `data/processed/customer_m5.parquet`
-- `configs/trainer_m5.json`
+    print("Shape:", df.shape)
+    print("Report:", report)
 
-`gcs_store.py` provides a GCS storage helper. GCS access needs valid Google Cloud credentials and a bucket with appropriate permissions.
+    assert report["ready_for_drift"], report["issues"]
+    print("PASS: Supabase -> Data Processor -> monitoring loader")
+    PY
 
-The trainer should use `preprocessor_builder.py` to build a transformer from the JSON config, fit it only on training data, and save the fitted transformer with the model.
+### Compatibility with Yoseph
 
-The processed M5 feature dataset does not by itself contain target labels for supervised training. The training team must supply aligned labels.
+Yoseph's existing agent still calls:
 
-## What Has Been Tested?
+    data = get_supabase_data(SUPABASE_URL, SUPABASE_KEY)
 
-- Supabase retrieval: passed
-- Data validation and preprocessing: passed
-- Unit tests: 10/10 passed
-- Parquet output: 363 × 1,672, no missing values
-- Trainer config generation: passed
-- DVC: passed
-- Docker integration demo: passed
+The DataFrame is passed to MonitoringContext and shared
+with the existing registered monitoring tools.
 
-W&B logging, GCS handoff, and Vertex AI integration require their own integration checks.
+No changes to the agent's reasoning or prompts are needed
+for this DataFrame handoff.
+
+The complete agent investigation and statistical drift
+execution require separate tests.
+
+IMPORTANT: Docker must include the data_processor module
+and configure the Python import path. Local Python import
+success does not guarantee container compatibility.
+
+## Existing YAML-Driven Processing
+
+The original M3 preprocessing system is retained.
+
+Location:
+
+    src/data_processor/configs/customer_m5.yaml
+
+This configuration defines:
+- Supabase table and retrieval settings
+- Processing mode: nested_lags
+- 128 expected lag periods
+- Current and historical features
+- Numerical and categorical feature declarations
+- Nonnegative feature checks
+- Excluded metadata fields
+
+The processor also supports configured flat and
+raw_timeseries input modes.
+
+The M5 workflow prepares 1,672 feature columns:
+
+    8 current features + (13 historical features x 128 lags)
+
+The YAML workflow is independent of the lightweight
+56-lag monitoring view.
+
+## Existing DVC Workflow
+
+Location:
+
+    src/data_processor/dvc.yaml
+
+DVC defines two stages:
+
+1. snapshot_m5
+   Retrieves Supabase records into data/snapshots/m5.jsonl.
+
+2. preprocess_m5
+   Reads the snapshot, validates and processes features,
+   and generates:
+   - data/processed/m5.parquet
+   - configs/generated/m5_trainer.json
+   - data/reports/m5.json
+
+DVC tracks declared dependencies and outputs so processing
+can be repeated using the same saved snapshot.
+
+To run the DVC pipeline, from the repository root:
+
+    export PYTHONPATH="$PWD/src"
+
+    cd src/data_processor
+
+    uv run python -m dvc repro
+
+    uv run python -m dvc status
+
+Supabase credentials must be available for snapshot
+retrieval.
+
+DVC does not automatically detect new rows in a live
+Supabase database. The snapshot must be refreshed to
+incorporate newly inserted data.
+
+The 56-lag monitoring function does not invoke DVC.
+
+## Training Integration
+
+The existing configurable processor can generate
+a Parquet dataset and trainer preprocessing JSON.
+
+These are intended for downstream model training.
+
+Franck's current standalone trainer still has a
+different dataset/configuration interface, so an
+additional integration step is required.
+
+The 56-lag monitoring DataFrame does not generate
+actual model predictions or target labels.
+
+## What Remains
+
+- Verify Yoseph's actual drift tool on the shared DataFrame.
+- Verify Docker builds include data_processor/monitoring_data.py.
+- Ensure teammates use the correct PYTHONPATH and dependencies.
+- Align model predictions with actual targets for degradation checks.
+- Align processed dataset/configuration formats with Franck's trainer.
 
 ## Summary
 
-The Data Processor converts customer records into validated model features and creates a consistent preprocessing configuration. This makes the data easier to reuse for model monitoring and training without changing the original Supabase records.
+Milestone 4 adds a shared, tested Data Processor
+integration for Yoseph's monitoring agent.
+
+The agent's existing logic remains unchanged, while
+Supabase retrieval, 56-lag flattening, validation and
+chronological ordering are owned by the Data Processor.
+
+The original YAML/DVC workflow is preserved as a separate
+reproducible and configurable preprocessing capability.
