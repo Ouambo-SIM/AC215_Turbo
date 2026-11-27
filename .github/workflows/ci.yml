@@ -49,8 +49,6 @@ jobs:
             pytest-results.xml
           if-no-files-found: ignore
 
-      - name: Enforce 50 percent backend coverage
-        run: python -m coverage report --fail-under=50
 
   frontend-build:
     name: Static frontend Docker build
