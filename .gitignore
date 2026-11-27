@@ -13,3 +13,11 @@ data/
 wandb/
 __pycache__/
 *.pyc
+
+# Milestone 4 testing artifacts
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml
+pytest-results.xml
