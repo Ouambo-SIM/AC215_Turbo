@@ -13,7 +13,7 @@ def load_pipeline_from_gcs():
     Returns:
         The fitted pipeline object.
     """
-    gcs_uri= 'gs://training_request_bucket/reference_model/training-runs_202611230352_575077be1e16_model.joblib'
+    gcs_uri= 'gs://training_request_bucket/reference_model/model.pkl'
     # Parse GCS URI
     bucket_name, blob_name = gcs_uri.replace("gs://", "").split("/", 1)
 

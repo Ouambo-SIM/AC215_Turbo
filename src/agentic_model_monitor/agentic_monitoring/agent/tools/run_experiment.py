@@ -185,8 +185,7 @@ if main := __name__ == "__main__":
             config = """
  
 {
-  "data_uri": "gs://training_request_bucket/data/sales_records_for_test.csv",
-  "target_column": "sell_price",
+  "target_column": "sales_quantity",
 
 
   "preprocessor_config": {
@@ -210,7 +209,6 @@ if main := __name__ == "__main__":
   },
   "cv_splits": 4,
   
-  "experiment_id": "franck_is_great!_1000",
   "output_prefix": "training-runs",
   "wandb_project": "forecasting-monitoring"
 }

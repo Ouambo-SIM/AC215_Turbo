@@ -16,7 +16,8 @@ dependencies = [
     "psycopg>=3.3.8",
     "python-dotenv>=1.2.4",
     "requests>=2.34.2",
-    "scikit-learn>=1.9.1",
+    "ruff>=0.17.6",
+    "scikit-learn==1.6.1",
     "scipy>=1.18.1",
     "statsmodels>=0.15.0",
     "supabase>=2.34.1",
@@ -28,4 +29,6 @@ dependencies = [
 [dependency-groups]
 dev = [
     "ipykernel>=7.4.0",
+    "pytest>=9.2.0",
+    "pytest-cov>=7.1.0",
 ]

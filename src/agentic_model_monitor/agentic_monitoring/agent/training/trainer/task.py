@@ -483,7 +483,6 @@ class TrainingConfig(BaseModel):
 
 
 class RunConfig(TrainingConfig):
-    data_uri: str | None = None  ####################changed specifically for the agent. DO NOT DEPLOY this file in cloud training job 
     experiment_id :str | None = None ######################same here
     target_column: str
     time_column: str | None = None
@@ -495,8 +494,6 @@ class RunConfig(TrainingConfig):
 
     @model_validator(mode="after")
     def validate_run(self):
-        if not self.data_uri.startswith("gs://"):
-            raise ValueError("data_uri must be a gs:// URI")
 
         if not self.preprocessor_config:
             raise ValueError("preprocessor_config cannot be empty")

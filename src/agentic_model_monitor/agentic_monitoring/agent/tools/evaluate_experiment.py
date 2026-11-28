@@ -12,57 +12,8 @@ from .read_training_result import load_experiment_results
 from ..training.utilities.llm_utility_tools.retrieve_experiment import load_experiment_model
 from ..training.utilities.llm_utility_tools.read_reference_model import load_pipeline_from_gcs
 from ..schemas.memory_spec import IncidentMemory  
-      ####################################################commented out to facilitate integration
-# def compare_models(
-#     baseline: TrainingResult,
-#     candidate: TrainingResult,
-#     data: pd.DataFrame,
-# ) -> dict:
-#     """Compare baseline and candidate on identical evaluation data."""
+from ..training.sample_preprocessor import CyclicalEncoder
 
-#     actual = data["sales_quantity"].to_numpy()
-
-#     # Use each model's own feature configuration
-#     baseline_predictions = predict_regression(baseline, data)["prediction"].to_numpy()
-#     candidate_predictions = predict_regression(candidate, data)["prediction"].to_numpy()
-
-#     def evaluate(predictions):
-#         error = actual - predictions
-
-#         return {
-#             "mae": float(mean_absolute_error(actual, predictions)),
-#             "wape": float(
-#                 np.sum(np.abs(error)) / np.sum(np.abs(actual))
-#             ) if np.sum(np.abs(actual)) else np.nan,
-#             "bias": float(np.mean(error)),
-#         }
-
-#     baseline_metrics = evaluate(baseline_predictions)
-#     candidate_metrics = evaluate(candidate_predictions)
-    
-#     improvement = {
-#         metric: (
-#             (baseline_metrics[metric] - candidate_metrics[metric])
-#             / baseline_metrics[metric] * 100
-#             if baseline_metrics[metric] != 0
-#             else np.nan
-#         )
-#         for metric in ("mae", "wape")
-#     }
-
-#     return {
-#         "baseline": baseline_metrics,
-#         "candidate": candidate_metrics,
-#         "improvement_pct": improvement
-#         # "candidate_better": (
-#         #     candidate_metrics["mae"] < baseline_metrics["mae"]
-#         #     and candidate_metrics["wape"] < baseline_metrics["wape"]
-#         # ),
-#     }
-
-
-
-############################################### These work well with the training integration
 def compare_models(
     baseline_model,
     candidate_model,
@@ -98,11 +49,11 @@ def compare_models(
             return model.predict(X[required])
 
         return model.predict(X)
-
+    print("running base model")
     baseline_predictions = np.asarray(
         predict(baseline_model)
     ).reshape(-1)
-
+    print("running candidate model")
     candidate_predictions = np.asarray(
         predict(candidate_model)
     ).reshape(-1)
@@ -134,7 +85,7 @@ def compare_models(
         "baseline": baseline_metrics,
         "candidate": candidate_metrics,
         "improvement_pct": {
-            "rmse": improvement_pct,
+            "rmse": f'{round(improvement_pct,2)} %',
         },
         "candidate_better": candidate_rmse < baseline_rmse,
     }
@@ -164,7 +115,7 @@ if main := __name__ == "__main__":
         debug = sys.argv[1]
         if debug == "debug":
             print("Running in debug mode. Using local data and skipping cloud job submission.")
-            experiment_id = '202611230555_d6c64b79c629'
+            experiment_id = '202611280253_3431c42c8828'
             import os
             SUPABASE_URL= os.environ.get("SUPABASE_URL")
             SUPABASE_KEY= os.environ.get("SUPABASE_SERVICE_ROLE_KEY")
