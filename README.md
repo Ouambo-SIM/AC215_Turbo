@@ -46,3 +46,140 @@ The arrows show the intended overall workflow; **not every cross-component hando
 ## Getting started
 
 Each component README contains its own prerequisites, configuration, commands, tests, and deployment instructions. In general, the stack uses **Supabase** for sales records, **GCS** for artifacts, **W&B** for experiment tracking, **Cloud Run** for deployed services/jobs, and **Docker** for containerized execution. Keep API keys and service-account credentials out of source control.
+
+---
+
+## Milestone 4 — Automated Testing and CI
+
+Milestone 4 adds shared automated testing and GitHub Actions
+continuous integration to the existing project.
+
+### Quick Start for Developers
+
+Clone the repository and enter its root directory.
+
+Create a Python 3.13 virtual environment:
+
+```bash
+uv venv --python 3.13 .venv
+source .venv/bin/activate
+```
+
+Install the initial CI testing dependencies:
+
+```bash
+uv pip install pytest pytest-cov ruff \
+    pandas numpy pydantic PyYAML scikit-learn \
+    pyarrow supabase python-dotenv fastapi httpx \
+    python-multipart
+```
+
+Install Just:
+
+```bash
+brew install just
+```
+
+The command above uses Homebrew on macOS. Linux users should
+install Just using an appropriate supported method.
+
+### Run the Tests
+
+From the repository root:
+
+```bash
+just test
+```
+
+Run the full locally configured CI checks:
+
+```bash
+just ci
+```
+
+Generate the backend coverage report:
+
+```bash
+just coverage
+```
+
+### Available Developer Commands
+
+| Command | Purpose |
+|---|---|
+| `just --list` | Show all available commands |
+| `just unit` | Run tests in `tests/unit/` |
+| `just integration` | Run tests in `tests/integration/` |
+| `just system` | Run tests in `tests/system/` |
+| `just test` | Run all configured pytest tests |
+| `just coverage` | Generate backend coverage and test reports |
+| `just lint` | Check shared test code with Ruff |
+| `just format-check` | Verify test formatting without editing files |
+| `just build-check` | Check test-file Python syntax |
+| `just ci` | Run shared syntax, lint, formatting and coverage checks |
+
+If no system tests have been contributed yet, `just system`
+may report that no tests were collected.
+
+### How Teammates Add Tests
+
+Tests are organized into three categories:
+
+```text
+tests/
+├── unit/
+├── integration/
+└── system/
+```
+
+Choose the appropriate directory and create a Python file
+whose name begins with `test_`.
+
+For example:
+
+```text
+tests/unit/test_drift_detection.py
+```
+
+Pytest will automatically discover the test under the existing
+configuration. No separate Justfile is required.
+
+For the detailed explanation of the framework, naming rules,
+fixtures, dependency installation, coverage, and troubleshooting,
+see **[Testing Guide](tests/README.md)**.
+
+### Automated GitHub Actions
+
+The workflow lives at:
+
+```text
+.github/workflows/ci.yml
+```
+
+It automatically runs after pushes and pull requests.
+
+The workflow currently:
+- Installs Python and shared test dependencies
+- Runs the Justfile CI checks
+- Generates test and coverage reports
+- Uploads available reports as GitHub Actions artifacts
+- Builds the static frontend Docker image
+
+Test failures still cause CI failures.
+
+The 50% coverage threshold is temporarily not enforced while
+the team develops additional tests. The final Milestone 4
+submission must satisfy the course's overall backend/API
+coverage requirement.
+
+### Component Documentation
+
+Each component maintains its own README:
+
+- [Data Processor](src/data_processor/README.md)
+- [Monitoring Agent](src/agentic_model_monitor/README.md)
+- [Training](src/training/README.md)
+- [Frontend and API](src/frontend/README.md)
+
+The shared test framework does not replace those
+component-specific setup instructions.

@@ -2,8 +2,9 @@
 branch = True
 source =
     src/data_processor
-    src/frontend
     src/agentic_model_monitor/agentic_monitoring
+    src/training
+    src/frontend
 
 omit =
     */testing/*

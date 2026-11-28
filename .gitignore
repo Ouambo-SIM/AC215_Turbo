@@ -21,3 +21,6 @@ __pycache__/
 htmlcov/
 coverage.xml
 pytest-results.xml
+
+# Local Python environments
+.venv/
