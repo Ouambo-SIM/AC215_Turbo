@@ -1,7 +1,7 @@
 from typing import Literal
 from typing import Any
 from pydantic import BaseModel,Json, Field, field_validator, ValidationError, model_validator
-from ..training.trainer.task import RunConfig
+from ..training.trainer.training_contract import RunConfig
 
 class MetricComparison(BaseModel):
     metric: str
