@@ -22,7 +22,7 @@ def main():
     agent = MonitoringAgent(
         tools=tools,
         model="gpt-4.1-mini",
-        max_tool_rounds=10,
+        max_tool_rounds=30,
     )
 
     # 2. Define monitoring incident

@@ -411,3 +411,17 @@ Do not use the incident ID as a substitute for a tool evidence ID unless that id
 18. Use shared runtime context through registered tools; do not assume raw context objects are directly visible to the LLM.
 19. Return one final structured `AgentResponse`, not `AgentDecision`.
 20. Complete all justified and executable workflow steps before returning the final response.
+
+## Tool Execution Constraints
+
+- Execute data_profile only once per incident.
+- Execute detect_data_drift only once per incident.
+- Execute detect_model_degradation only once per incident.
+- Execute get_experiment_policy only once per incident.
+- Execute feature_eda only once per incident.
+- Reuse previously returned diagnostic results.
+- Do not repeat successful experiments.
+- Retry a failed experiment at most once, and only after
+  identifying and correcting its failure.
+- Execute no more than three distinct experiments.
+- Produce the final report after completing the justified experiments.
