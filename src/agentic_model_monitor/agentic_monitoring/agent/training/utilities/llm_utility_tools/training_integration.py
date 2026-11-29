@@ -5,7 +5,7 @@ from .upload_config import upload_training_config
 from .upload_data import upload_training_data
 from .retrieve_experiment import get_experiment_results
 from ...orchestration.training_request import get_training_job_status, execute_training_job
-
+from ....schemas.training_config import TrainingJobConfig
 
 
 def submit_experiment(
@@ -26,11 +26,11 @@ def submit_experiment(
     )
 
     # 2. Complete the configuration
-    config = {
-        **training_config.model_dump(),
-        "experiment_id": experiment_id,
-        "data_uri": data_uri
-    }
+    config = TrainingJobConfig(
+            **training_config.model_dump(),
+            experiment_id=experiment_id,
+            data_uri=data_uri
+            ).model_dump()
 
     # 3. Upload the configuration
     config_uri = upload_training_config(

@@ -482,27 +482,19 @@ class TrainingConfig(BaseModel):
 
 
 
-class RunConfig(TrainingConfig):
-    experiment_id :str | None = None ######################same here
-    target_column: str
-    time_column: str | None = None
+# class RunConfig(TrainingConfig):
+#     time_column: str | None = None
 
-    preprocessor_config: dict[str, object]  #prabhdeep should implement a pydantic class to checking this preprocessor config or i can replace dict[str, object] with a dedicated Pydantic model that validates each preprocessing field individually
+#     preprocessor_config: dict[str, object]  #prabhdeep should implement a pydantic class to checking this preprocessor config or i can replace dict[str, object] with a dedicated Pydantic model that validates each preprocessing field individually
 
-    output_prefix: str = "training-runs"
-    wandb_project: str
+#     @model_validator(mode="after")
+#     def validate_run(self):
 
-    @model_validator(mode="after")
-    def validate_run(self):
+#         if not self.preprocessor_config:
+#             raise ValueError("preprocessor_config cannot be empty")
 
-        if not self.preprocessor_config:
-            raise ValueError("preprocessor_config cannot be empty")
-
-        if not self.target_column:
-            raise ValueError("target_column cannot be empty")
-
-
-        return self
+#         return self
+from ...schemas.training_config import TrainingJobConfig
     
 def build_model(config: TrainingConfig):
 
@@ -682,7 +674,7 @@ def main():
 
     # 2. Download and validate the configuration
     config_dict = load_json_from_gcs(config_uri)
-    config = RunConfig.model_validate(config_dict)
+    config = TrainingJobConfig.model_validate(config_dict)
 
     print("Training configuration loaded successfully")
 

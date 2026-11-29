@@ -8,7 +8,6 @@ import numpy as np
 import pandas as pd
 from sklearn.metrics import mean_absolute_error,mean_squared_error
 from .inference import predict_regression
-from .read_training_result import load_experiment_results
 from ..training.utilities.llm_utility_tools.retrieve_experiment import load_experiment_model
 from ..training.utilities.llm_utility_tools.read_reference_model import load_pipeline_from_gcs
 from ..schemas.memory_spec import IncidentMemory  
@@ -95,7 +94,7 @@ def evaluate_experiment(ctx: RunContextWrapper[MonitoringContext], experiment_id
     # Load the results of the experiment and its baseline
     # baseline = load_experiment_results("production_latest")
     # candidate = load_experiment_results(experiment_id, ctx.context.incident)
-    baseline = load_pipeline_from_gcs()
+    baseline = ctx.context.reference_model
     candidate = load_experiment_model(experiment_id)
     if baseline and candidate:
         print("Models are loaded")

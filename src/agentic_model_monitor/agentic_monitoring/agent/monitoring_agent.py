@@ -1,12 +1,14 @@
 import json
 from pathlib import Path
-
+from .training.utilities.llm_utility_tools.read_reference_model import load_pipeline_from_gcs
 from agents import Agent, Runner,AgentOutputSchema
-
+from .training.sample_preprocessor import CyclicalEncoder
 from .schemas.agent_response_spec import AgentResponse
 from .schemas.monitoring_context_spec import MonitoringContext
 from .tools.raw_data import get_supabase_data
 from .schemas.memory_spec import IncidentMemory
+from agents.items import ToolCallItem, ToolCallOutputItem
+
 ROOT = Path(__file__).parent
 
 
@@ -50,7 +52,10 @@ class MonitoringAgent:
         # Load data once
         data = get_supabase_data(SUPABASE_URL, SUPABASE_KEY)
         # Shared context for agent tools
-        runtime_context = MonitoringContext(data=data, incident=incident_id,
+        #load reference model:
+        baseline = load_pipeline_from_gcs()
+        # print(list(baseline.feature_names_in_))
+        runtime_context = MonitoringContext(data=data, incident=incident_id,reference_model=baseline,
                                             memory=IncidentMemory(
                                             incident_id=incident_id,
                                             model_version="production_latest",
@@ -60,7 +65,16 @@ class MonitoringAgent:
             "incident_id": incident_id,
             "model_info": model_info
         }
+ 
         memory_snapshot = runtime_context.memory.model_dump_json(indent=2)
+        from ..agent.tools.run_experiment import run_experiment
+        print("run experiemnt param ==")
+        print(
+            json.dumps(
+                run_experiment.params_json_schema,
+                indent=2
+            )
+)
         result = Runner.run_sync(
             self.agent,
             (
@@ -75,6 +89,19 @@ class MonitoringAgent:
             context=runtime_context,
             max_turns=self.max_tool_rounds + 2,
         )
+
+
+        #repport tool calls.
+        for item in result.new_items:
+
+            if isinstance(item, ToolCallItem):
+                print("TOOL CALL:")
+                print(item.raw_item)
+
+            elif isinstance(item, ToolCallOutputItem):
+                print("TOOL OUTPUT:")
+                # print(item.output)
+
 
         response: AgentResponse = result.final_output #final_ouput is SDK field
         return response

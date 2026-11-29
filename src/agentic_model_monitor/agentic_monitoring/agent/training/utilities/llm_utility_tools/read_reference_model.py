@@ -2,8 +2,8 @@ from google.cloud import storage
 import joblib
 import tempfile
 from ....tools.impersonation import impersonate
-
-def load_pipeline_from_gcs():
+from sklearn.pipeline import Pipeline
+def load_pipeline_from_gcs()->Pipeline:
     """
     Download and load a fitted ML pipeline from GCS.
 
