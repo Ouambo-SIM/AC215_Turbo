@@ -48,129 +48,140 @@ Do not interpret experiment execution as successful model improvement.
 Compare the measured results against the production baseline before
 recommending deployment.
 """
-    # 1. Experiment starts
-    timestamp = datetime.now().strftime("%Y%m%d%H%M")
-    print(timestamp)
-    # Generate a unique ID for this experiment
-    experiment_id = f"{timestamp}_{uuid4().hex[:12]}"
-    update_stage(
-        memory=ctx.context.memory,
-        stage="experiment",
-        run_id=experiment_id,
-        status="STARTED",
-        message="Starting same-model retraining",
-    )
-    save_memory(ctx.context.memory)
-    # validated_config = validate_experiment_config(spec)
-   
-    # 2. Experiment progresses
-    update_stage(
-        memory=ctx.context.memory,
-        stage="experiment",
-        run_id=experiment_id,
-        status="IN_PROGRESS",
-        message="Training model",
-    )
-    save_memory(ctx.context.memory)
+    try:
+        # 1. Experiment starts
+        print('========Experiment Triggered====')
+        print(spec.training_config, spec.experiment_type)
+        timestamp = datetime.now().strftime("%Y%m%d%H%M")
+        print(timestamp)
+        # Generate a unique ID for this experiment
+        experiment_id = f"{timestamp}_{uuid4().hex[:12]}"
+        update_stage(
+            memory=ctx.context.memory,
+            stage="experiment",
+            run_id=experiment_id,
+            status="STARTED",
+            message="Starting same-model retraining",
+        )
+        save_memory(ctx.context.memory)
+        # validated_config = validate_experiment_config(spec)
     
+        # 2. Experiment progresses
+        update_stage(
+            memory=ctx.context.memory,
+            stage="experiment",
+            run_id=experiment_id,
+            status="IN_PROGRESS",
+            message="Training model",
+        )
+        save_memory(ctx.context.memory)
+        
+        
+        # Execute training
+        # result1 = train_regression(spec, ctx.context.data)  ################no more necessary
+
+        ######training  integration####################################
+
+        from ..training.utilities.llm_utility_tools.training_integration import submit_experiment, wait_for_experiment
+        from ..training.utilities.llm_utility_tools.retrieve_experiment import load_experiment_model
+        from ..schemas.training_result_spec import TrainingResult
+
+        
+        submission = submit_experiment(
+                        experiment_id=experiment_id,
+                        data=ctx.context.data,
+                        training_config=spec.training_config) ## add my contract as such to ExperimentSpec(): training_config:RunConfig to make sure my contract is respected
+
+        execution_name = submission["execution"]["execution_name"]
+
+        if not execution_name:
+                raise RuntimeError(
+                        "Cloud Run did not return an execution name"
+                                )
+        
+
+        ##outputs from wait_for_experiment()
+        
+        #         "experiment_id": experiment_id,
+        #           "status": "COMPLETED",
+        #            "metrics": results["metrics"],
+        #           "hyperparameters": results["hyperparameters"], 
+        #          "cv_results": cv_df, 
+        #         "model_gcs_uri": model_uri
+                    
+        result= wait_for_experiment(experiment_id= experiment_id, execution_name=execution_name, poll_interval = 15,
+                                    timeout = 1800)
+
+        
+        
+        model= load_experiment_model(experiment_id)
+
+        training_result = TrainingResult(
+            experiment_id=experiment_id,
+            model=model,
+            metrics=result["metrics"],
+            hyperparameters=result["hyperparameters"],
+            cv_results=result["cv_results"],
+            model_gcs_uri=result["model_gcs_uri"],
+                    )
+
+        print("Training result constructed successfully")
+        print("Experiment:", training_result.experiment_id)
+        print("Model type:", type(training_result.model))
+
+        ###################set up commands
+        # '''
+        # export AGENT_SA="training-runner@ac215-507918.iam.gserviceaccount.com"
+        # gcloud auth login
+        # gcloud config set project ac215-507918
+        # gcloud config set auth/impersonate_service_account "$AGENT_SA"
+        # gcloud auth application-default login --impersonate-service-account="$AGENT_SA"
+
+        # lailasomhana@gmail.com
+        # '''
+
+
+
+        ####################################
+
+
+
+        # Persist to disk
+        #print(f"Saving experiment result to artifacts/{experiment_id}/training_result.joblib")  #################################### commented out since the results are already saved on W&b
+        #gcs_uri = save_result(experiment_id, ctx.context.incident, result)    #######################you can always retrieve results from W&B using the get_experiment_results(experiment_id: str) function in training/utilities/llm_utility_tools
     
-    # Execute training
-    # result1 = train_regression(spec, ctx.context.data)  ################no more necessary
+        # Also keep in memory for this run
+        ctx.context.training_results[experiment_id] = training_result #result   ########################commented out result to replace with a TrainingResult object
 
-    ######training  integration####################################
+        # 3. Experiment completes
+        update_stage(
+            memory=ctx.context.memory,
+            stage="experiment",
+            run_id=experiment_id,
+            status="COMPLETED",
+            message="Training completed",
+            #result= {"artifact_path": gcs_uri, "metrics": result.metrics},   ################replaced out since result is already provided above
+            result= {"metrics": training_result.metrics, "model_gcs_uri": training_result.model_gcs_uri}    #################replacement since the results are saved in W&B
+            )  
 
-    from ..training.utilities.llm_utility_tools.training_integration import submit_experiment, wait_for_experiment
-    from ..training.utilities.llm_utility_tools.retrieve_experiment import load_experiment_model
-    from ..schemas.training_result_spec import TrainingResult
-
-    
-    submission = submit_experiment(
-                    experiment_id=experiment_id,
-                    data=ctx.context.data,
-                    training_config=spec.training_config) ## add my contract as such to ExperimentSpec(): training_config:RunConfig to make sure my contract is respected
-
-    execution_name = submission["execution"]["execution_name"]
-
-    if not execution_name:
-            raise RuntimeError(
-                    "Cloud Run did not return an execution name"
-                             )
-    
-
-    ##outputs from wait_for_experiment()
-    
-    #         "experiment_id": experiment_id,
-    #           "status": "COMPLETED",
-    #            "metrics": results["metrics"],
-    #           "hyperparameters": results["hyperparameters"], 
-    #          "cv_results": cv_df, 
-    #         "model_gcs_uri": model_uri
-                
-    result= wait_for_experiment(experiment_id= experiment_id, execution_name=execution_name, poll_interval = 15,
-                                timeout = 1800)
-
-    
-    
-    model= load_experiment_model(experiment_id)
-
-    training_result = TrainingResult(
-        experiment_id=experiment_id,
-        model=model,
-        metrics=result["metrics"],
-        hyperparameters=result["hyperparameters"],
-        cv_results=result["cv_results"],
-        model_gcs_uri=result["model_gcs_uri"],
-                )
-
-    print("Training result constructed successfully")
-    print("Experiment:", training_result.experiment_id)
-    print("Model type:", type(training_result.model))
-
-    ###################set up commands
-    # '''
-    # export AGENT_SA="training-runner@ac215-507918.iam.gserviceaccount.com"
-    # gcloud auth login
-    # gcloud config set project ac215-507918
-    # gcloud config set auth/impersonate_service_account "$AGENT_SA"
-    # gcloud auth application-default login --impersonate-service-account="$AGENT_SA"
-
-    # lailasomhana@gmail.com
-    # '''
-
-
-
-    ####################################
-
-
-
-    # Persist to disk
-    #print(f"Saving experiment result to artifacts/{experiment_id}/training_result.joblib")  #################################### commented out since the results are already saved on W&b
-    #gcs_uri = save_result(experiment_id, ctx.context.incident, result)    #######################you can always retrieve results from W&B using the get_experiment_results(experiment_id: str) function in training/utilities/llm_utility_tools
-   
-    # Also keep in memory for this run
-    ctx.context.training_results[experiment_id] = training_result #result   ########################commented out result to replace with a TrainingResult object
-
-    # 3. Experiment completes
-    update_stage(
-        memory=ctx.context.memory,
-        stage="experiment",
-        run_id=experiment_id,
-        status="COMPLETED",
-        message="Training completed",
-        #result= {"artifact_path": gcs_uri, "metrics": result.metrics},   ################replaced out since result is already provided above
-        result= {"metrics": training_result.metrics, "model_gcs_uri": training_result.model_gcs_uri}    #################replacement since the results are saved in W&B
-        )  
-
-    save_memory(ctx.context.memory)
-    # Return only summary to LLM       
-    return {
-        "experiment_id": experiment_id,   
-        "status": "COMPLETED",  #optional
-        #"artifact_path": gcs_uri,    #################################### commented out since results are not saved in GCS but in W&B
-         "metrics": training_result.metrics,
-         "hyperparameters": training_result.hyperparameters, #optional
-         "model_gcs_uri": training_result.model_gcs_uri, #optional
-    }
+        save_memory(ctx.context.memory)
+        # Return only summary to LLM       
+        return {
+            "experiment_id": experiment_id,   
+            "status": "COMPLETED",  #optional
+            #"artifact_path": gcs_uri,    #################################### commented out since results are not saved in GCS but in W&B
+            "metrics": training_result.metrics,
+            "hyperparameters": training_result.hyperparameters, #optional
+            "model_gcs_uri": training_result.model_gcs_uri, #optional
+        }
+    except Exception as e:
+         return {
+            "status": "FAILED",
+            "experiment_type": spec.experiment_type,
+            "error_type": type(e).__name__,
+            "error_message": str(e)
+        }
+         
 
 
 
@@ -184,44 +195,68 @@ if main := __name__ == "__main__":
             
             config = """
  
-{
-  "target_column": "sales_quantity",
+                                {
 
+                                "preprocessor_config": {
+                                    "lags": [2],
+                                    "cat_ftrs": ["event_name_1","event_type_1","event_name_2","event_type_2"],
+                                    "ordinal_ftrs": [],
+                                    "ordinal_cats": ["day_of_month","created_at"],
+                                    "target_ftr_tolag": [],
+                                    "month_ftrs": ["month"],
+                                    "wday_ftrs": ["wday"]
+                                },
 
-  "preprocessor_config": {
-    "lags": [2],
-    "cat_ftrs": ["event_name_1","event_type_1","event_name_2","event_type_2"],
-    "ordinal_ftrs": [],
-    "ordinal_cats": ["day_of_month","created_at"],
-    "target_ftr_tolag": [],
-    "month_ftrs": ["month"],
-    "wday_ftrs": ["wday"]
-  },
+                                "model_name": "lasso",
+                                "model_params": {
+                                    "fit_intercept": true,
+                                    "random_state": 90
+                                },
+                                "param_grid": {
+                                    "model__alpha": [0.001, 0.01, 0.1, 1, 10, 100, 1000],
+                                    "model__max_iter": [10000]
+                                }
+                                }
 
-  "model_name": "lasso",
-  "model_params": {
-    "fit_intercept": true,
-    "random_state": 90
-  },
-  "param_grid": {
-    "model__alpha": [0.001, 0.01, 0.1, 1, 10, 100, 1000],
-    "model__max_iter": [10000]
-  },
-  "cv_splits": 4,
-  
-  "output_prefix": "training-runs",
-  "wandb_project": "forecasting-monitoring"
-}
+                    """
+        config="""
+        {
+        "model_name": "lasso",
+        "model_params": {},
+        "param_grid": {
+            "model__alpha": [0.1, 1.0, 10.0],
+            "model__max_iter": [1000]
+        },
+        "cv_splits": 4,
+        "time_column": null,
+        "preprocessor_config": {
+            "lags": [1, 2, 3, 4, 5, 6, 7],
+            "cat_ftrs": [
+            "event_name_1",
+            "event_type_1",
+            "event_name_2",
+            "event_type_2"
+            ],
+            "ordinal_ftrs": [
+      
+            ],
+            "ordinal_cats": ["No_event"],
+            "target_ftr_tolag": ["sales_quantity"],
+            "month_ftrs": ["month"],
+            "wday_ftrs": ["wday"]
+        }
+        }
+        """
 
-"""
-            spec = ExperimentSpec(
+            
+        spec = ExperimentSpec(
                 experiment_type="same_model_retraining",
                 hypothesis=(
-                    "Retraining the production linear regression model using "
+                    "Retraining the production n model using "
                     "recent sales data will reduce MAE and WAPE."
                 ),
                 baseline_model="production_latest",
-                model_family="linear_regression",
+                model_family="LASSO",
                 features=[
                     'wday', 'month', 'event_name_1', 'event_type_1', 'event_name_2',
                     'event_type_2', 'sell_price','sales_quantity', 'day_of_month', 
@@ -239,18 +274,21 @@ if main := __name__ == "__main__":
                 evidence_refs=["model_degradation_001"],
                 training_config=json.loads(config) ########################very important for no errors with pydantic
             )
-            import os
-            SUPABASE_URL= os.environ.get("SUPABASE_URL")
-            SUPABASE_KEY= os.environ.get("SUPABASE_SERVICE_ROLE_KEY")
-            from .raw_data import get_supabase_data
-            data = get_supabase_data(SUPABASE_URL, SUPABASE_KEY)
-            ctx = RunContextWrapper(
-                context=MonitoringContext(data=data, incident="1234",
-                                                        memory=IncidentMemory(
-                                                        incident_id="1234",
-                                                        model_version="production_latest",
-                                                    )))
-            result = run_experiment(ctx, spec)
-            print("Experiment result:", result)
+        import os
+        SUPABASE_URL= os.environ.get("SUPABASE_URL")
+        SUPABASE_KEY= os.environ.get("SUPABASE_SERVICE_ROLE_KEY")
+        from .raw_data import get_supabase_data
+        from ..training.utilities.llm_utility_tools.read_reference_model import load_pipeline_from_gcs
+        from ..training.sample_preprocessor import CyclicalEncoder
+        data = get_supabase_data(SUPABASE_URL, SUPABASE_KEY)
+        baseline = load_pipeline_from_gcs()
+                # print(list(baseline.feature_names_in_))
+        ctx = RunContextWrapper(MonitoringContext(data=data, incident='1234',reference_model=baseline,
+                                                    memory=IncidentMemory(
+                                                    incident_id="1234",
+                                                    model_version="production_latest",
+                                                )))
+        result = run_experiment(ctx, spec)
+        print("Experiment result:", result)
 
 run_experiment = function_tool(run_experiment,  strict_mode=False)

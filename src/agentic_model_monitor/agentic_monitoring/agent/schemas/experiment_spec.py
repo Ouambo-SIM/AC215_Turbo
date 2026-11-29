@@ -1,7 +1,8 @@
 from typing import Literal
 from typing import Any
 from pydantic import BaseModel,Json, Field, field_validator, ValidationError, model_validator
-from ..training.trainer.task import RunConfig
+# from ..training.trainer.task import RunConfig
+from ..schemas.training_config import RunConfig
 
 class MetricComparison(BaseModel):
     metric: str
@@ -79,14 +80,9 @@ class ExperimentSpec(BaseModel):
         description="Current production model version."
     )
 
-    model_family: Literal[     #####model_name: Literal["lasso","ridge", "random_forest", "xgboost"]
-        "linear_regression",
-        "ridge",
-        "lasso"
-    ] = "linear_regression"
-
     # Feature selection
-    features: list[str] = Field(
+    features: list[str] | None = Field(
+        default=None,
         description=(
             "Final selected input features. Experiment A must use "
             "production features unchanged. Experiment B starts with "
@@ -118,11 +114,6 @@ class ExperimentSpec(BaseModel):
     ] = "rolling_origin"
 
     forecast_horizon_days: Literal[1] = 1
-
-    # Hyperparameter tuning
-    hyperparameter_search: HyperparameterSearch = Field(
-        default_factory=HyperparameterSearch
-    )
 
     max_trials: int = Field(default=3, ge=1, le=3)
 

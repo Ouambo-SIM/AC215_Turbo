@@ -21,7 +21,7 @@ Before planning or executing experiments, call `get_experiment_policy()`.
 
 ### Experiment A: Same-Model Retraining
 
-- **Model:** Linear Regression (same as production).
+- **Model:** Same production model family retrieved. If production model is not given try LASSO.
 - **Features:** Unchanged production features.
 - **Training data:** Most recent approved training window.
 - **Hyperparameters:** Same as production.
@@ -31,7 +31,7 @@ Before planning or executing experiments, call `get_experiment_policy()`.
 
 ### Experiment B: Feature Engineering
 
-- **Model:** Same production model family retrieved from W&B.
+- **Model:** Same production model family retrieved.If production model is not given try LASSO.
 - **Starting features:** Preserve production features by default.
 - **EDA:** Call `analyze_features()` to investigate multicollinearity, feature correlations, and relationships with the target.
 - **Feature removal:** Identify potentially redundant features using EDA. Test whether removing them improves performance; do not remove features solely because they are correlated.
