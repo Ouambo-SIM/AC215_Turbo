@@ -67,14 +67,14 @@ class MonitoringAgent:
         }
  
         memory_snapshot = runtime_context.memory.model_dump_json(indent=2)
-        from ..agent.tools.run_experiment import run_experiment
-        print("run experiemnt param ==")
-        print(
-            json.dumps(
-                run_experiment.params_json_schema,
-                indent=2
-            )
-)
+#         from ..agent.tools.run_experiment import run_experiment
+#         print("run experiemnt param ==")
+#         print(
+#             json.dumps(
+#                 run_experiment.params_json_schema,
+#                 indent=2
+#             )
+# )
         result = Runner.run_sync(
             self.agent,
             (

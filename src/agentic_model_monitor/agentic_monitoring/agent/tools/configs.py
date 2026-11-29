@@ -11,7 +11,7 @@ def get_experiment_policy() -> dict:
                     "Retrain the production model using recent data "
                     "without changing its features or model family."
                 ),
-                "model_family": "LASSO",
+                "model_family": "Same as production",
                 "feature_source": "production"
             },
             "feature_engineering": {
@@ -34,7 +34,7 @@ def get_experiment_policy() -> dict:
                     "Apply Ridge or Lasso to the best-performing "
                     "feature set obtained from Experiment B."
                 ),
-                "allowed_model_families": ["ridge", "lasso"],
+                "allowed_model_families": ["lasso","ridge", "linear_regression"],#"random_forest", "xgboost",
                 "feature_source": "best_experiment_b",
                 "keep_features_fixed": True,
                 "hyperparameter_search": {

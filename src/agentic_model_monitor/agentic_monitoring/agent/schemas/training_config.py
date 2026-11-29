@@ -84,7 +84,7 @@ class PreprocessorConfig(BaseModel):
         return self
 
 
-class TrainingConfig(BaseModel):
+class RunConfig(BaseModel):
 
     model_config = ConfigDict(
         extra="forbid",
@@ -137,21 +137,37 @@ class TrainingConfig(BaseModel):
         return self
 
 
-class RunConfig(TrainingConfig):
-
-    time_column: str | None = None
-
-    preprocessor_config: PreprocessorConfig = Field(
-        description=(
-            "Complete preprocessing configuration. "
-            "Provide all fields. Use empty lists where not applicable. "
-            "Use only existing or approved features."
-        )
-    )
-
 class TrainingJobConfig(RunConfig):
+
     experiment_id: str
     data_uri: str
+
     target_column: str = "sales_quantity"
     output_prefix: str = "training-runs"
     wandb_project: str = "forecasting-monitoring"
+
+    preprocessor_config: PreprocessorConfig = Field(
+        default_factory=lambda: PreprocessorConfig(
+            lags=[2],
+            cat_ftrs=[
+                "event_name_1",
+                "event_type_1",
+                "event_name_2",
+                "event_type_2"
+            ],
+            ordinal_ftrs=[],
+            ordinal_cats=[],
+            target_ftr_tolag=[],
+            month_ftrs=["month"],
+            wday_ftrs=["wday"]
+        ),
+        frozen=True
+    )
+
+    time_column: str | None = Field(
+            default=None,
+            description=(
+                "Timestamp column used for chronological validation. "
+                "Use null if data is already chronologically ordered."
+            )
+        )

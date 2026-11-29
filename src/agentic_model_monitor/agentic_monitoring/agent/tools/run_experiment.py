@@ -227,24 +227,7 @@ if main := __name__ == "__main__":
             "model__alpha": [0.1, 1.0, 10.0],
             "model__max_iter": [1000]
         },
-        "cv_splits": 4,
-        "time_column": null,
-        "preprocessor_config": {
-            "lags": [1, 2, 3, 4, 5, 6, 7],
-            "cat_ftrs": [
-            "event_name_1",
-            "event_type_1",
-            "event_name_2",
-            "event_type_2"
-            ],
-            "ordinal_ftrs": [
-      
-            ],
-            "ordinal_cats": ["No_event"],
-            "target_ftr_tolag": ["sales_quantity"],
-            "month_ftrs": ["month"],
-            "wday_ftrs": ["wday"]
-        }
+        "cv_splits": 4
         }
         """
 
