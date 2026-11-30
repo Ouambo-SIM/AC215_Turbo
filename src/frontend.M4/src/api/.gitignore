@@ -1,0 +1,5 @@
+# Files the API creates while running (models, registry) - never commit these
+artifacts/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
