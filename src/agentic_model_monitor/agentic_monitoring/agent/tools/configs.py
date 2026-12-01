@@ -11,7 +11,7 @@ def get_experiment_policy() -> dict:
                     "Retrain the production model using recent data "
                     "without changing its features or model family."
                 ),
-                "model_family": "linear_regression",
+                "model_family": "lasso",
                 "feature_source": "production"
             },
             "feature_engineering": {
@@ -20,7 +20,7 @@ def get_experiment_policy() -> dict:
                     "redundant features, add approved lag features, "
                     "and test justified feature transformations."
                 ),
-                "model_family": "linear_regression",
+                "model_family": "lasso",
                 "feature_source": "production",
                 "allowed_operations": [
                     "remove_redundant_features",

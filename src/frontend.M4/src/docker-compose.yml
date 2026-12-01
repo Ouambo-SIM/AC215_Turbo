@@ -1,35 +1,78 @@
-# Turbo: two separate containers.
-#   frontend   (src/frontend/)  nginx + dashboard        -> http://localhost:8080
-#   turbo-api  (src/api/)       FastAPI + the agent      -> only reachable through the frontend
-#
-#   gcloud auth application-default login      # once: your Google login for the shared bucket
-#   cd src && docker compose up --build
-#
-# Keys live outside the repo, in ../../secrets/turbo.env:
-#   SUPABASE_URL=...  SUPABASE_KEY=...  OPENAI_API_KEY=...  WANDB_API_KEY=...
 
 services:
-  turbo-api:
+
+  agent:
     build:
-      context: .                     # src/: the API image also needs the agent's folder
-      dockerfile: api/Dockerfile
+      context: ../../agentic_model_monitor
+      dockerfile: Dockerfile
+
     env_file:
-      - ../../secrets/turbo.env
+      - ../../../../secrets/turbo.env
+
     environment:
       GOOGLE_CLOUD_PROJECT: ac215-507918
-      GS_BUCKET: ac215-final-project
-      GCS_PREFIX: agentic_model_monitor/artifacts
+      GCS_BUCKET_NAME: ac215-final-project
       GOOGLE_APPLICATION_CREDENTIALS: /app/adc.json
+
+    volumes:
+      - ${HOME}/.config/gcloud/application_default_credentials.json:/app/adc.json:ro
+      - ../../agentic_model_monitor/agentic_monitoring:/app/agentic_monitoring
+
+    entrypoint:
+      - /app/.venv/bin/python
+
+    command:
+      - -m
+      - uvicorn
+      - agentic_monitoring.app:app
+      - --host
+      - "0.0.0.0"
+      - --port
+      - "8080"
+
+    healthcheck:
+      test:
+        - CMD
+        - curl
+        - -f
+        - http://localhost:8080/health
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  turbo-api:
+    build:
+      context: ./api
+      dockerfile: Dockerfile
+
+    environment:
+      GOOGLE_CLOUD_PROJECT: ac215-507918
+      GOOGLE_APPLICATION_CREDENTIALS: /app/adc.json
+      AGENT_URL: http://agent:8080
+      AGENT_TIMEOUT_SECONDS: "900"
+      GS_BUCKET: ""
+      GCS_PREFIX: agentic_model_monitor/artifacts
+      REFERENCE_MODEL_URI: gs://training_request_bucket/reference_model/model.pkl
+
     volumes:
       - ${HOME}/.config/gcloud/application_default_credentials.json:/app/adc.json:ro
       - turbo-artifacts:/app/artifacts
 
+    depends_on:
+      agent:
+        condition: service_healthy
+
   frontend:
-    build: ./frontend
+    build:
+      context: ./frontend
+
     ports:
       - "8080:80"
+
     environment:
       API_UPSTREAM: http://turbo-api:8080
+
     depends_on:
       - turbo-api
 

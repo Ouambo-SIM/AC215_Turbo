@@ -7,6 +7,7 @@ from .agent.tools.utilities import GSBucketSync
 
 from .agent.monitoring_agent import MonitoringAgent
 from .agent.tools.tool_registry import MONITORING_TOOLS as tools
+from .agent.training.sample_preprocessor import CyclicalEncoder
 
 
 def main():
@@ -30,7 +31,7 @@ def main():
     model_info = {
         "model_name": "retail_forecasting",
         "model_version": "production_latest",
-        "model_family": "linear_regression",
+        "model_family": "lasso",
     }
 
     # 3. Trigger agent investigation

@@ -411,3 +411,31 @@ Do not use the incident ID as a substitute for a tool evidence ID unless that id
 18. Use shared runtime context through registered tools; do not assume raw context objects are directly visible to the LLM.
 19. Return one final structured `AgentResponse`, not `AgentDecision`.
 20. Complete all justified and executable workflow steps before returning the final response.
+
+## Final Response Requirements
+
+Return an AgentNarrative containing:
+
+- executive_summary
+- findings
+- plots
+- recommendation
+- evidence_refs
+
+Python automatically collects experiment specifications,
+training results, evaluation metrics and model artifact URIs.
+
+Do not reproduce experiment configurations or construct
+an experiments array in the final response.
+
+After successful training, call evaluate_experiment
+using the returned experiment ID.
+
+Base your findings and recommendations on actual
+tool results.
+
+Never invent metrics or claim that evaluation succeeded
+when evaluation results are unavailable.
+
+If evaluation fails, recommend human review rather
+than recommending candidate deployment.

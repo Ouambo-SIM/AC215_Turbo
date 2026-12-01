@@ -8,6 +8,50 @@ Once experimentation is justified, the Agent MUST execute experiments sequential
 
 ## 1. Experiment Policy
 
+### Training Backend Configuration Requirements
+
+Every ExperimentSpec submitted to run_experiment must
+contain a valid training_config conforming to RunConfig.
+
+The training backend supports only the following
+model_name values:
+
+- lasso
+- ridge
+- random_forest
+- xgboost
+
+Never use linear_regression as training_config.model_name.
+
+The experiment policy may further restrict which of these
+models can be used.
+
+Required training configuration:
+
+- model_name: A supported and policy-approved model.
+- model_params: Valid parameters for the selected model.
+- param_grid: A nonempty dictionary of hyperparameters.
+- Each param_grid entry must contain a nonempty list.
+- Use the model__ prefix for model hyperparameters.
+- cv_splits: 4
+- target_column: sales_quantity
+- preprocessor_config: A nonempty preprocessing configuration.
+- output_prefix: training-runs
+- wandb_project: forecasting-monitoring
+
+Never submit an empty param_grid or preprocessor_config.
+
+Never include the contemporaneous target variable
+sales_quantity as a model predictor.
+
+Do not invent production model configurations or
+hyperparameters. Retrieve or use explicitly supplied
+production metadata.
+
+If the production model is unsupported by the training
+backend, report the incompatibility rather than silently
+substituting another model.
+
 Before planning or executing experiments, call `get_experiment_policy()`.
 
 - Treat the returned policy as authoritative for approved models, features, transformations, hyperparameters, training windows, validation, acceptance criteria, and experiment budgets.
@@ -17,11 +61,77 @@ Before planning or executing experiments, call `get_experiment_policy()`.
 - Once experimentation is justified, the Agent MUST follow the A → B → C execution sequence, subject to policy, safety, data-quality, execution, and budget constraints.
 - A successfully completed experiment does not necessarily mean the candidate meets acceptance criteria. Acceptance MUST be determined using actual measured results.
 
+
+### Reference Training Configuration
+
+The following is a tested Lasso training configuration.
+Use it as a reference for the structure and supported
+preprocessing parameters. Adapt it only when justified
+by the experiment policy and actual model metadata.
+
+```json
+{
+  "target_column": "sales_quantity",
+  "preprocessor_config": {
+    "lags": [2],
+    "cat_ftrs": [
+      "event_name_1",
+      "event_type_1",
+      "event_name_2",
+      "event_type_2"
+    ],
+    "ordinal_ftrs": [],
+    "ordinal_cats": [],
+    "target_ftr_tolag": [],
+    "month_ftrs": ["month"],
+    "wday_ftrs": ["wday"]
+  },
+  "model_name": "lasso",
+  "model_params": {
+    "fit_intercept": true,
+    "random_state": 90
+  },
+  "param_grid": {
+    "model__alpha": [0.01, 0.1, 1.0],
+    "model__max_iter": [10000]
+  },
+  "cv_splits": 4,
+  "output_prefix": "training-runs",
+  "wandb_project": "forecasting-monitoring"
+}
+```
+### Preprocessing Constraints
+
+For the current training backend:
+
+- ordinal_ftrs must always be an empty list.
+- ordinal_cats must always be an empty list.
+- Do not introduce ordinal encoding.
+- Encode month using month_ftrs.
+- Encode weekday using wday_ftrs.
+- Encode event names and event types using cat_ftrs.
+- Do not assign the same feature to multiple encoding groups.
+
+
+### Tool Argument Structure
+
+The run_experiment tool accepts exactly one argument: spec.
+
+All ExperimentSpec fields, including training_config,
+must be nested inside spec.
+
+Never place training_config, max_trials, or any other
+ExperimentSpec field outside spec.
+
+Do not duplicate fields at the root of the tool arguments.
+
 ## 2. Available Experiments
 
 ### Experiment A: Same-Model Retraining
 
-- **Model:** Linear Regression (same as production).
+- **Model:** Lasso Regression (same as production).
+- **Training backend model_name:** `lasso`.
+- **ExperimentSpec model_family:** `lasso`.
 - **Features:** Unchanged production features.
 - **Training data:** Most recent approved training window.
 - **Hyperparameters:** Same as production.
@@ -76,14 +186,28 @@ Before planning or executing experiments, call `get_experiment_policy()`.
    - Verify sufficient experiment and trial budget remains.
    - Use evidence from monitoring, EDA, and preceding experiments to guide configuration selection.
 
-4. Call `run_experiment()` and record the returned `experiment_id` and execution status.
+4. Call `run_experiment()` using a valid ExperimentSpec.
+   Python retains the executed specification, experiment_id,
+   training results, and model artifact URI in MonitoringContext.
+   Use the returned experiment_id for subsequent tool calls.
 
 5. If the experiment is pending:
    - Report its execution status.
    - Do not start dependent experiments until the required results are available.
    - Resume the recovery workflow when the results become available.
 
-6. Once completed, the Agent MUST retrieve results using `get_experiment_results(experiment_id)` and evaluate the candidate before determining whether to continue.
+6. Once training completes, the Agent MUST call
+   `evaluate_experiment(experiment_id)` before determining
+   whether to continue.
+
+   Retrieve additional training results using
+   `get_experiment_results(experiment_id)` when needed.
+
+   Use the actual evaluation results to determine whether
+   the candidate satisfies the predefined acceptance criteria.
+
+   If evaluation fails, do not interpret the failure as
+   evidence that the candidate performed poorly.
 
 7. If the candidate fails acceptance criteria:
    - Record the measured results and reasons for failure.
@@ -105,7 +229,7 @@ Before planning or executing experiments, call `get_experiment_policy()`.
 After each completed experiment:
 
 1. **Validate the comparison.**
-   - Compare the candidate against the production baseline using identical rolling-origin validation folds, observations, and the 28-day forecast horizon.
+   - Compare the candidate against the production baseline using identical rolling-origin validation folds, observations, and the 1-day forecast horizon.
    - If the comparison is invalid, report the issue without making an acceptance decision.
    - Follow the Experiment Evaluation Skill.
 
@@ -156,3 +280,24 @@ After each completed experiment:
    - Every termination decision MUST be supported by measured acceptance results or a documented blocking constraint.
 
 Never claim experiment success or resolution of drift without measured evidence.
+
+
+## 5. Final Response Responsibility
+
+Experiment planning and execution remain the responsibility
+of the Agent and its tools.
+
+Generate complete ExperimentSpec objects only when calling
+run_experiment.
+
+Python retains the executed experiment specifications,
+training results, evaluation results, and artifact URIs.
+
+The final AgentNarrative must contain interpretation,
+findings, and recommendations rather than reconstructed
+experiment objects.
+
+Do not generate an experiments array in the final response.
+
+Preserve the A → B → C execution policy and all mandatory
+stopping rules.

@@ -79,11 +79,10 @@ class ExperimentSpec(BaseModel):
         description="Current production model version."
     )
 
-    model_family: Literal[     #####model_name: Literal["lasso","ridge", "random_forest", "xgboost"]
-        "linear_regression",
-        "ridge",
-        "lasso"
-    ] = "linear_regression"
+    model_family: Literal[
+            "ridge",
+            "lasso"
+    ] = "lasso"
 
     # Feature selection
     features: list[str] = Field(

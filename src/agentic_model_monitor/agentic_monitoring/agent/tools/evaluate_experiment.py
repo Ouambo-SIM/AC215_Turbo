@@ -90,24 +90,68 @@ def compare_models(
         "candidate_better": candidate_rmse < baseline_rmse,
     }
 #################################################################
-def evaluate_experiment(ctx: RunContextWrapper[MonitoringContext], experiment_id: str) -> dict:
+
+def evaluate_experiment(
+    ctx: RunContextWrapper[MonitoringContext],
+    experiment_id: str
+) -> dict:
     """Evaluate a completed experiment against its baseline."""
-    # Load the results of the experiment and its baseline
-    # baseline = load_experiment_results("production_latest")
-    # candidate = load_experiment_results(experiment_id, ctx.context.incident)
-    baseline = load_pipeline_from_gcs()
-    candidate = load_experiment_model(experiment_id)
-    if baseline and candidate:
-        print("Models are loaded")
-    if baseline is None or candidate is None:
-        return {"error": "Baseline or candidate results not found."}
-    data = ctx.context.data
-    return compare_models(
-        baseline_model = baseline,
-        candidate_model = candidate,
-        data= data,
-        target_column = 'sales_quantity',
+
+    import traceback
+
+    print(
+        f"Agent evaluating experiment: {experiment_id}",
+        flush=True
     )
+
+    try:
+        # Reuse previously calculated evaluation results
+        if experiment_id in ctx.context.evaluation_results:
+            return ctx.context.evaluation_results[experiment_id]
+
+        print("Loading reference model...", flush=True)
+        baseline = load_pipeline_from_gcs()
+        print("Reference model loaded", flush=True)
+
+        # Prefer the candidate already loaded during training
+        training_result = ctx.context.training_results.get(
+            experiment_id
+        )
+
+        if training_result is not None:
+            print("Using candidate from runtime context", flush=True)
+            candidate = training_result.model
+        else:
+            print("Downloading candidate model", flush=True)
+            candidate = load_experiment_model(experiment_id)
+
+        if baseline is None or candidate is None:
+            raise ValueError(
+                "Baseline or candidate model not found."
+            )
+
+        print("Models are loaded", flush=True)
+
+        results = compare_models(
+            baseline_model=baseline,
+            candidate_model=candidate,
+            data=ctx.context.data,
+            target_column="sales_quantity",
+        )
+
+        # Retain actual evaluation results in Python
+        ctx.context.evaluation_results[experiment_id] = results
+
+        print("Evaluation completed successfully", flush=True)
+        print(results, flush=True)
+
+        return results
+
+    except Exception:
+        print("Candidate evaluation failed:", flush=True)
+        traceback.print_exc()
+        raise
+
 
 import sys
 if main := __name__ == "__main__":
@@ -115,7 +159,7 @@ if main := __name__ == "__main__":
         debug = sys.argv[1]
         if debug == "debug":
             print("Running in debug mode. Using local data and skipping cloud job submission.")
-            experiment_id = '202611280253_3431c42c8828'
+            experiment_id = "202612010427_aef41fb1e47c"
             import os
             SUPABASE_URL= os.environ.get("SUPABASE_URL")
             SUPABASE_KEY= os.environ.get("SUPABASE_SERVICE_ROLE_KEY")

@@ -2,6 +2,11 @@ from google.cloud import storage
 import joblib
 import tempfile
 from ....tools.impersonation import impersonate
+import sys
+
+from agentic_monitoring.agent.training.sample_preprocessor import (
+    CyclicalEncoder
+)
 
 def load_pipeline_from_gcs():
     """
@@ -27,6 +32,14 @@ def load_pipeline_from_gcs():
     # Download and deserialize pipeline
     with tempfile.NamedTemporaryFile(suffix=".joblib") as temp_file:
         blob.download_to_filename(temp_file.name)
+        # Compatibility with legacy models serialized using
+        # __main__.CyclicalEncoder.
+
+        main_module = sys.modules["__main__"]
+
+        if not hasattr(main_module, "CyclicalEncoder"):
+            main_module.CyclicalEncoder = CyclicalEncoder
+
         pipeline = joblib.load(temp_file.name)
 
     return pipeline 

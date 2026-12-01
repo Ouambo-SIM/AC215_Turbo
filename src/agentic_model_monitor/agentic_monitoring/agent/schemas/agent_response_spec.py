@@ -58,3 +58,20 @@ class AgentResponse(BaseModel):
 
     # Traceability
     evidence_refs: list[str] = Field(default_factory=list)
+
+class AgentNarrative(BaseModel):
+    executive_summary: str
+
+    findings: list[Finding] = Field(
+        default_factory=list
+    )
+
+    plots: list[PlotSpec] = Field(
+        default_factory=list
+    )
+
+    recommendation: Recommendation
+
+    evidence_refs: list[str] = Field(
+        default_factory=list
+    )

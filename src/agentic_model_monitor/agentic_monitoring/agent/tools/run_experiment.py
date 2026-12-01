@@ -13,6 +13,7 @@ from datetime import datetime
 from .save_training_result import save_result
 from ..training.sample_preprocessor import preprocessor_builder
 import json
+from pydantic import ValidationError
 
 # @function_tool
 # def run_experiment(config: ExperimentConfig) -> dict:
@@ -83,7 +84,26 @@ recommending deployment.
     from ..training.utilities.llm_utility_tools.retrieve_experiment import load_experiment_model
     from ..schemas.training_result_spec import TrainingResult
 
-    
+
+    # Temporarily disable ordinal encoding to ensure
+    # compatibility with the tested training pipeline.
+
+    spec.training_config.preprocessor_config["ordinal_ftrs"] = []
+    spec.training_config.preprocessor_config["ordinal_cats"] = []
+
+    print("Preprocessing configuration validated( ordinal features removed for now):", flush=True)
+    print(
+        json.dumps(
+            spec.training_config.preprocessor_config,
+            indent=2
+        ),
+        flush=True
+    )
+        
+    print("\n===== AGENT GENERATED EXPERIMENT SPEC =====")
+    print(spec.model_dump_json(indent=2))
+    print("===========================================\n")
+
     submission = submit_experiment(
                     experiment_id=experiment_id,
                     data=ctx.context.data,
@@ -149,7 +169,8 @@ recommending deployment.
    
     # Also keep in memory for this run
     ctx.context.training_results[experiment_id] = training_result #result   ########################commented out result to replace with a TrainingResult object
-
+    ctx.context.experiment_specs[experiment_id] = (spec.model_copy(deep=True))
+    
     # 3. Experiment completes
     update_stage(
         memory=ctx.context.memory,
@@ -221,7 +242,7 @@ if main := __name__ == "__main__":
                     "recent sales data will reduce MAE and WAPE."
                 ),
                 baseline_model="production_latest",
-                model_family="linear_regression",
+                model_family="lasso",
                 features=[
                     'wday', 'month', 'event_name_1', 'event_type_1', 'event_name_2',
                     'event_type_2', 'sell_price','sales_quantity', 'day_of_month', 
@@ -253,4 +274,51 @@ if main := __name__ == "__main__":
             result = run_experiment(ctx, spec)
             print("Experiment result:", result)
 
-run_experiment = function_tool(run_experiment,  strict_mode=False)
+run_experiment = function_tool(run_experiment,  strict_mode=False, 
+                               failure_error_function=None,
+                               )
+
+original_invoke = run_experiment.on_invoke_tool
+
+
+async def debug_invoke(ctx, raw_arguments):
+
+    print("\n===== RAW LLM TOOL ARGUMENTS =====", flush=True)
+    print(raw_arguments, flush=True)
+
+    parsed = json.loads(raw_arguments)
+
+    # Correct misplaced training_config
+    if isinstance(parsed.get("spec"), dict):
+        if (
+            "training_config" not in parsed["spec"]
+            and "training_config" in parsed
+        ):
+            parsed["spec"]["training_config"] = parsed.pop(
+                "training_config"
+            )
+
+            print(
+                "Corrected training_config nesting",
+                flush=True
+            )
+
+    # Validate the experiment specification
+    try:
+        spec = ExperimentSpec.model_validate(parsed["spec"])
+        print("ExperimentSpec validation passed", flush=True)
+
+    except ValidationError as e:
+        print("\n===== VALIDATION ERRORS =====", flush=True)
+        print(e, flush=True)
+        raise
+
+    # Forward only the validated tool argument
+    normalized_arguments = json.dumps({
+        "spec": spec.model_dump(mode="json")
+    })
+
+    return await original_invoke(ctx, normalized_arguments)
+
+
+run_experiment.on_invoke_tool = debug_invoke

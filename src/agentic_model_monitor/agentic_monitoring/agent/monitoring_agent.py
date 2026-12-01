@@ -3,12 +3,54 @@ from pathlib import Path
 
 from agents import Agent, Runner,AgentOutputSchema
 
-from .schemas.agent_response_spec import AgentResponse
+from .schemas.agent_response_spec import (
+    AgentResponse,
+    AgentNarrative,
+)
+
+from .response_builder import build_agent_response
 from .schemas.monitoring_context_spec import MonitoringContext
 from .tools.raw_data import get_supabase_data
 from .schemas.memory_spec import IncidentMemory
+
+from pydantic import ValidationError
+from agents.exceptions import ModelBehaviorError
+
+
+
 ROOT = Path(__file__).parent
 
+class DebugAgentOutputSchema(AgentOutputSchema):
+
+        def validate_json(self, json_str: str):
+
+            try:
+                return super().validate_json(json_str)
+
+            except ModelBehaviorError:
+
+                print("RAW FINAL RESPONSE:", flush=True)
+                print(json_str, flush=True)
+
+                print(
+                    "\n===== FINAL OUTPUT VALIDATION FAILED =====",
+                    flush=True
+                )
+
+                try:
+                    AgentResponse.model_validate_json(json_str)
+
+                except ValidationError as e:
+                    for error in e.errors(include_input=False):
+                        print(
+                            error["loc"],
+                            error["msg"],
+                            flush=True
+                        )
+
+                print("==========================================\n")
+
+                raise
 
 class MonitoringAgent:
 
@@ -33,10 +75,7 @@ class MonitoringAgent:
             model=model,
             instructions=instructions + "\n\n" + skills,
             tools=tools,
-            output_type= AgentOutputSchema(
-        AgentResponse,
-        strict_json_schema=False
-    ),  # Changed
+            output_type= AgentNarrative,
         )
 
     def investigate(
@@ -67,7 +106,8 @@ class MonitoringAgent:
                 "Investigate this incident. Start with data_profile, "
                 "then call other available tools as justified. "
                 "Run and evaluate experiments when warranted. "
-                "Return a structured AgentResponse.\n"
+                "Return a structured AgentNarrative. "
+                "Python will assemble the experiment results.\n"
                 + json.dumps(incident_context, default=str)
                 + "\n\nMemory snapshot:\n" 
                 + memory_snapshot
@@ -76,5 +116,33 @@ class MonitoringAgent:
             max_turns=self.max_tool_rounds + 2,
         )
 
-        response: AgentResponse = result.final_output #final_ouput is SDK field
+        narrative: AgentNarrative = result.final_output
+
+        print("LLM narrative generated successfully", flush=True)
+
+        print(
+            "Training results:",
+            list(runtime_context.training_results.keys()),
+            flush=True
+        )
+
+        print(
+            "Experiment specifications:",
+            list(runtime_context.experiment_specs.keys()),
+            flush=True
+        )
+
+        print(
+            "Evaluation results:",
+            list(runtime_context.evaluation_results.keys()),
+            flush=True
+        )
+
+        response = build_agent_response(
+            narrative=narrative,
+            context=runtime_context,
+        )
+
+        print("Hybrid AgentResponse constructed successfully", flush=True)
+
         return response

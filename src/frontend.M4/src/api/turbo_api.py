@@ -53,6 +53,13 @@ from pathlib import Path
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
+import logging
+import google.auth
+from google.auth import impersonated_credentials
+from google.cloud import storage
+
+logger = logging.getLogger("uvicorn.error")
+
 
 # ---------------------------------------------------------------------------
 # Settings (from environment variables; never write keys in this file)
@@ -61,6 +68,14 @@ APP_DIR = Path(__file__).resolve().parent                 # where agentic_monito
 ARTIFACTS_DIR = APP_DIR / os.getenv("ARTIFACTS_DIR", "artifacts")
 BASELINE_PATH = Path(os.getenv("BASELINE_MODEL_PATH",
                                str(ARTIFACTS_DIR / "production_latest" / "training_result.joblib")))
+REFERENCE_MODEL_URI = os.getenv(
+    "REFERENCE_MODEL_URI",
+    "gs://training_request_bucket/reference_model/model.pkl"
+)
+
+TRAINING_SERVICE_ACCOUNT = (
+    "training-runner@ac215-507918.iam.gserviceaccount.com"
+)
 AGENT_COMMAND = [sys.executable, "-m", "agentic_monitoring.main"]
 AGENT_TIMEOUT_S = int(os.getenv("AGENT_TIMEOUT_SECONDS", "900"))   # 15 minutes
 # Optional: URL of the deployed agent service (agentic_monitoring/app.py, endpoint POST /run).
@@ -296,8 +311,14 @@ def _start_job(kind: str) -> dict:
         except subprocess.TimeoutExpired:
             JOBS[job_id].update(status="error", error=f"The agent took more than {AGENT_TIMEOUT_S} s.",
                                 finished_at=_now())
-        except Exception as e:  # report the error to the dashboard instead of crashing
-            JOBS[job_id].update(status="error", error=str(e), finished_at=_now())
+        except Exception as e:
+                logger.exception("Agent job %s failed", job_id)
+
+                JOBS[job_id].update(
+                        status="error",
+                        error=str(e),
+                        finished_at=_now()
+                    )
 
     threading.Thread(target=work, daemon=True).start()
     return {"job_id": job_id}
@@ -329,6 +350,40 @@ def _safe_id(value: str | None) -> str | None:
         return value
     return None
 
+def _reference_model_client():
+    source_credentials, _ = google.auth.default(
+        scopes=["https://www.googleapis.com/auth/cloud-platform"]
+    )
+
+    credentials = impersonated_credentials.Credentials(
+        source_credentials=source_credentials,
+        target_principal=TRAINING_SERVICE_ACCOUNT,
+        target_scopes=[
+            "https://www.googleapis.com/auth/cloud-platform"
+        ],
+        lifetime=3600
+    )
+
+    return storage.Client(
+        project="ac215-507918",
+        credentials=credentials
+    )
+
+
+def _upload_reference_model(data: bytes) -> str:
+    bucket_name, blob_name = (
+        REFERENCE_MODEL_URI[5:].split("/", 1)
+    )
+
+    client = _reference_model_client()
+    blob = client.bucket(bucket_name).blob(blob_name)
+
+    blob.upload_from_string(
+        data,
+        content_type="application/octet-stream"
+    )
+
+    return REFERENCE_MODEL_URI
 
 # ---------------------------------------------------------------------------
 # Endpoints
@@ -338,25 +393,87 @@ def health():
     return {"status": "ok", "storage": f"gs://{GS_BUCKET}/{GCS_PREFIX}" if GS_BUCKET else "local"}
 
 
+# @app.post("/models/upload")
+# async def upload_model(file: UploadFile = File(...)):
+#     """The user's model becomes the production baseline the agent compares against."""
+#     if not file.filename or not file.filename.lower().endswith(ALLOWED_EXTENSIONS):
+#         raise HTTPException(400, "Upload a .joblib or .pkl model file.")
+#     data = await file.read()
+#     if len(data) > MAX_UPLOAD_MB * 1024 * 1024:
+#         raise HTTPException(413, f"File larger than {MAX_UPLOAD_MB} MB.")
+#     gcs_pull_shared_state()            # start from the team's latest registry
+#     BASELINE_PATH.parent.mkdir(parents=True, exist_ok=True)
+#     _backup_baseline()
+#     BASELINE_PATH.write_bytes(data)
+#     reg = _registry()
+#     reg["production_model_version"] = "production_latest"
+#     reg["history"].append({"event": "upload", "file": file.filename, "at": _now()})
+#     _save_registry(reg)
+#     gcs_upload([BASELINE_PATH.parent, REGISTRY_PATH])
+#     uri = f"gs://{GS_BUCKET}/{_blob_name(BASELINE_PATH)}" if GS_BUCKET else str(BASELINE_PATH)
+#     return {"model_version": "production_latest", "model_uri": uri}
+
+
 @app.post("/models/upload")
 async def upload_model(file: UploadFile = File(...)):
-    """The user's model becomes the production baseline the agent compares against."""
-    if not file.filename or not file.filename.lower().endswith(ALLOWED_EXTENSIONS):
-        raise HTTPException(400, "Upload a .joblib or .pkl model file.")
+    """Replace the active reference model in GCS."""
+
+    if not file.filename or not file.filename.lower().endswith(
+        ALLOWED_EXTENSIONS
+    ):
+        raise HTTPException(
+            400,
+            "Upload a .joblib or .pkl model file."
+        )
+
     data = await file.read()
+
+    if not data:
+        raise HTTPException(400, "Model file is empty.")
+
     if len(data) > MAX_UPLOAD_MB * 1024 * 1024:
-        raise HTTPException(413, f"File larger than {MAX_UPLOAD_MB} MB.")
-    gcs_pull_shared_state()            # start from the team's latest registry
-    BASELINE_PATH.parent.mkdir(parents=True, exist_ok=True)
-    _backup_baseline()
-    BASELINE_PATH.write_bytes(data)
-    reg = _registry()
-    reg["production_model_version"] = "production_latest"
-    reg["history"].append({"event": "upload", "file": file.filename, "at": _now()})
-    _save_registry(reg)
-    gcs_upload([BASELINE_PATH.parent, REGISTRY_PATH])
-    uri = f"gs://{GS_BUCKET}/{_blob_name(BASELINE_PATH)}" if GS_BUCKET else str(BASELINE_PATH)
-    return {"model_version": "production_latest", "model_uri": uri}
+        raise HTTPException(
+            413,
+            f"File larger than {MAX_UPLOAD_MB} MB."
+        )
+
+    with _jobs_lock:
+
+        if any(j["status"] == "running" for j in JOBS.values()):
+            raise HTTPException(
+                409,
+                "Cannot replace reference model during evaluation."
+            )
+
+        try:
+            uri = _upload_reference_model(data)
+
+        except Exception as e:
+            logger.exception("Reference model upload failed")
+
+            raise HTTPException(
+                500,
+                "Failed to upload reference model to GCS."
+            ) from e
+
+        reg = _registry()
+
+        reg["production_model_version"] = "production_latest"
+
+        reg["history"].append({
+            "event": "upload",
+            "file": file.filename,
+            "model_uri": uri,
+            "at": _now()
+        })
+
+        _save_registry(reg)
+
+    return {
+        "model_version": "production_latest",
+        "model_uri": uri
+    }
+
 
 
 @app.post("/evaluations")
@@ -407,7 +524,9 @@ def _fetch_trained_model(incident_id: str, experiment_id: str, dest: Path) -> No
         return
     decision = json.loads(decision_file.read_text(encoding="utf-8"))
     exp = next((e for e in decision.get("experiments", []) if e.get("experiment_id") == experiment_id), None)
-    uri = _find_key(exp, "model_gcs_uri") if exp else None
+    uri = (exp.get("artifact_ref")
+                or _find_key(exp, "model_gcs_uri")
+     ) if exp else None
     if not (isinstance(uri, str) and uri.startswith("gs://")):
         return
     from google.cloud import storage

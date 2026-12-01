@@ -1,7 +1,7 @@
 [project]
 name = "tool-set"
 version = "0.1.0"
-requires-python = ">=3.13"
+requires-python = ">=3.12,<3.13"
 dependencies = [
     "dotenv>=0.9.9",
     "google-cloud-storage>=3.17.1",
@@ -11,7 +11,7 @@ dependencies = [
     "openai-agents>=0.24.0",
     "pandas>=3.1.1",
     "pydantic>=2.14.3",
-    "scikit-learn>=1.9.1",
+    "scikit-learn==1.6.1",
     "supabase>=2.34.1",
     "wandb>=0.31.0",
     "xgboost>=3.4.1",

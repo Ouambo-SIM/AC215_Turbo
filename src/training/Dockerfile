@@ -1,5 +1,5 @@
 
-FROM python:3.11-slim
+FROM python:3.12-slim-bookworm
 
 # Prevent apt from showing prompts
 ENV DEBIAN_FRONTEND=noninteractive
@@ -21,7 +21,7 @@ COPY pyproject.toml uv.lock* ./
 COPY sample_preprocessor.py ./
 
 # Install project dependencies
-RUN uv sync --frozen --no-dev
+RUN uv sync --frozen --no-dev --python 3.12
 
 
 COPY trainer/ ./trainer/
