@@ -20,6 +20,7 @@ class MonitoringContext:
     data: pd.DataFrame
     incident: str
     memory: IncidentMemory
+    reference_model: object | None = None
 
     training_results: dict[str, TrainingResult] = field(
         default_factory=dict

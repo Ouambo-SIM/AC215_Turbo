@@ -157,14 +157,17 @@ A residual distribution change is not definitive proof of concept drift.
         ("current", current_df),
     ]:
         if not {target_col, prediction_col}.issubset(df.columns):
+            print('missing required columns')
             raise ValueError(f"{name}: missing required columns")
 
         if len(df) < min_samples:
+            print('insufficient samples')
             raise ValueError(f"{name}: insufficient samples")
 
         if not np.isfinite(
             df[[target_col, prediction_col]].to_numpy(dtype=float)
         ).all():
+            print('missing or non-finite values')
             raise ValueError(f"{name}: missing or non-finite values")
 
     ref = calculate_metrics(reference_df)

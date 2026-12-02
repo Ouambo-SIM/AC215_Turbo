@@ -26,7 +26,7 @@ from pydantic import ValidationError
 #     )
 
 
-def run_experiment(
+def _run_experiment_impl(
     ctx: RunContextWrapper[MonitoringContext],
     spec: ExperimentSpec
 ) -> dict:
@@ -195,6 +195,38 @@ recommending deployment.
 
 
 
+def run_experiment(
+    ctx: RunContextWrapper[MonitoringContext],
+    spec: ExperimentSpec,
+) -> dict:
+    """Execute the experiment and record failures for the agent and incident memory."""
+    try:
+        return _run_experiment_impl(ctx, spec)
+    except Exception as exc:
+        # An unsuccessful remote job must never be reported as a completed experiment.
+        failure = {
+            "status": "FAILED",
+            "experiment_type": spec.experiment_type,
+            "error_type": type(exc).__name__,
+            "error_message": str(exc),
+        }
+        try:
+            update_stage(
+                memory=ctx.context.memory,
+                stage="experiment",
+                run_id="failed_experiment",
+                status="FAILED",
+                message=str(exc),
+                result=failure,
+            )
+            save_memory(ctx.context.memory)
+        except Exception:
+            # Failure to save incident memory must not hide the original failure.
+            pass
+        return failure
+
+
+
 
 import sys
 if main := __name__ == "__main__":
@@ -264,7 +296,7 @@ if main := __name__ == "__main__":
             SUPABASE_URL= os.environ.get("SUPABASE_URL")
             SUPABASE_KEY= os.environ.get("SUPABASE_SERVICE_ROLE_KEY")
             from .raw_data import get_supabase_data
-            data = get_supabase_data(SUPABASE_URL, SUPABASE_KEY)
+            data = get_supabase_data(SUPABASE_URL, SUPABASE_KEY, p=128, include_all_lags=True)
             ctx = RunContextWrapper(
                 context=MonitoringContext(data=data, incident="1234",
                                                         memory=IncidentMemory(

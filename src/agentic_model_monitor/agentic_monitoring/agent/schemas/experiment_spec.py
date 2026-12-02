@@ -85,7 +85,8 @@ class ExperimentSpec(BaseModel):
     ] = "lasso"
 
     # Feature selection
-    features: list[str] = Field(
+    features: list[str] | None = Field(
+        default=None,
         description=(
             "Final selected input features. Experiment A must use "
             "production features unchanged. Experiment B starts with "

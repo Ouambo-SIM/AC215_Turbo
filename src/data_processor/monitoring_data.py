@@ -10,13 +10,20 @@ LAG_PATTERN = re.compile(
     re.IGNORECASE,
 )
 
+ALL_LAG_PATTERN = re.compile(r"(.+)_lag(\d+)", re.IGNORECASE)
+
+NUMERIC_FEATURES = {
+    "sales_quantity", "sell_price", "day_of_month",
+    "month", "year", "wday", "snap_ca", "snap_tx", "snap_wi",
+}
+
 CANONICAL = {
     "sales_quantity": "Sales_Quantity",
     "sell_price": "sell_price",
 }
 
 
-def flatten_monitoring_records(records, lag_periods=56):
+def flatten_monitoring_records(records, lag_periods=56, include_all_lags=False):
     """Convert nested Supabase records into one monitoring DataFrame."""
 
     if type(lag_periods) is not int or not 1 <= lag_periods <= 512:
@@ -25,6 +32,7 @@ def flatten_monitoring_records(records, lag_periods=56):
     if not records:
         raise ValueError("No sales records returned from Supabase")
 
+    pattern = ALL_LAG_PATTERN if include_all_lags else LAG_PATTERN
     rows = []
 
     for index, record in enumerate(records):
@@ -56,7 +64,7 @@ def flatten_monitoring_records(records, lag_periods=56):
 
         # Extract only sales and price lags 1 through 56.
         for name, value in lags.items():
-            match = LAG_PATTERN.fullmatch(name)
+            match = pattern.fullmatch(name)
 
             if not match:
                 continue
@@ -66,7 +74,7 @@ def flatten_monitoring_records(records, lag_periods=56):
             if not 1 <= period <= lag_periods:
                 continue
 
-            feature = CANONICAL[match.group(1).lower()]
+            feature = CANONICAL.get(match.group(1).lower(), match.group(1))
             column = f"{feature}_lag{period}"
 
             if column in row:
@@ -96,18 +104,19 @@ def flatten_monitoring_records(records, lag_periods=56):
     lag_columns = [
         column
         for column in df.columns
-        if LAG_PATTERN.fullmatch(column)
+        if pattern.fullmatch(column)
     ]
 
-    # Ensure flattened lag values are numeric.
+    # Preserve categorical historical features for the agent.
     for column in lag_columns:
+        match = pattern.fullmatch(column)
+        if match.group(1).lower() not in NUMERIC_FEATURES:
+            continue
         original = df[column]
         numeric = pd.to_numeric(original, errors="coerce")
 
         if (original.notna() & numeric.isna()).any():
-            raise ValueError(
-                f"Non-numeric values in {column}"
-            )
+            raise ValueError(f"Non-numeric values in {column}")
 
         df[column] = numeric
 
@@ -131,7 +140,7 @@ def flatten_monitoring_records(records, lag_periods=56):
 
     lag_columns.sort(
         key=lambda column: (
-            int(LAG_PATTERN.fullmatch(column).group(2)),
+            int(pattern.fullmatch(column).group(2)),
             column.lower(),
         )
     )
@@ -184,6 +193,7 @@ def get_supabase_data(
     SUPABASE_KEY,
     p=56,
     date=None,
+    include_all_lags=False,
 ):
     """Fetch sales records and return Yoseph's monitoring DataFrame.
 
@@ -211,4 +221,5 @@ def get_supabase_data(
     return flatten_monitoring_records(
         response.data or [],
         lag_periods=p,
+        include_all_lags=include_all_lags,
     )

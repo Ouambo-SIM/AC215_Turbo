@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+from .training.utilities.llm_utility_tools.read_reference_model import load_pipeline_from_gcs
 
 from agents import Agent, Runner,AgentOutputSchema
 
@@ -38,7 +39,7 @@ class DebugAgentOutputSchema(AgentOutputSchema):
                 )
 
                 try:
-                    AgentResponse.model_validate_json(json_str)
+                    AgentNarrative.model_validate_json(json_str)
 
                 except ValidationError as e:
                     for error in e.errors(include_input=False):
@@ -87,9 +88,13 @@ class MonitoringAgent:
     ) -> AgentResponse:
 
         # Load data once
-        data = get_supabase_data(SUPABASE_URL, SUPABASE_KEY)
+        data = get_supabase_data(SUPABASE_URL, SUPABASE_KEY, p=128, include_all_lags=True)
         # Shared context for agent tools
+        baseline = load_pipeline_from_gcs()
+        if baseline is None:
+            raise RuntimeError("Production reference model could not be loaded")
         runtime_context = MonitoringContext(data=data, incident=incident_id,
+                                            reference_model=baseline,
                                             memory=IncidentMemory(
                                             incident_id=incident_id,
                                             model_version="production_latest",

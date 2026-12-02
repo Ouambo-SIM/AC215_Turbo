@@ -439,3 +439,10 @@ when evaluation results are unavailable.
 
 If evaluation fails, recommend human review rather
 than recommending candidate deployment.
+
+## Additional Execution Limits (MS4 System integration)
+
+- Reuse existing diagnostic results within an incident instead of repeating successful calls.
+- Retry a failed experiment at most once, only after identifying and correcting the failure.
+- Do not run more than three distinct experiments.
+- Return an AgentNarrative; Python assembles verified experiment measurements into AgentResponse.

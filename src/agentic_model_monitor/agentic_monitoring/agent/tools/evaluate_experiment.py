@@ -110,7 +110,9 @@ def evaluate_experiment(
             return ctx.context.evaluation_results[experiment_id]
 
         print("Loading reference model...", flush=True)
-        baseline = load_pipeline_from_gcs()
+        baseline = ctx.context.reference_model
+        if baseline is None:
+            baseline = load_pipeline_from_gcs()
         print("Reference model loaded", flush=True)
 
         # Prefer the candidate already loaded during training
@@ -164,7 +166,7 @@ if main := __name__ == "__main__":
             SUPABASE_URL= os.environ.get("SUPABASE_URL")
             SUPABASE_KEY= os.environ.get("SUPABASE_SERVICE_ROLE_KEY")
             from .raw_data import get_supabase_data
-            data = get_supabase_data(SUPABASE_URL, SUPABASE_KEY)
+            data = get_supabase_data(SUPABASE_URL, SUPABASE_KEY, p=128, include_all_lags=True)
             ctx = RunContextWrapper(MonitoringContext(data=data, incident="202611110033",
                                             memory= None))
             print(f"Evaluating experiment: {experiment_id}")
