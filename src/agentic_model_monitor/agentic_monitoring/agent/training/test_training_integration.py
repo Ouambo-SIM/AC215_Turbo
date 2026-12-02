@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from utilities.llm_utility_tools.training_integration import (
+from agentic_monitoring.agent.training.utilities.llm_utility_tools.training_integration import (
     submit_experiment,
     check_experiment,
     wait_for_experiment,
