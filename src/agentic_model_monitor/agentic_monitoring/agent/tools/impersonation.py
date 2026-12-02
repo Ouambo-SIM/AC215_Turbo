@@ -1,37 +1,31 @@
+"""Google Storage client with optional service-account impersonation.
+
+Avoid requesting credentials during module import so local unit tests can collect.
+The caller decides which service account/project to use.
+"""
+import os
+
 import google.auth
 from google.auth import impersonated_credentials
-import os
 from google.cloud import storage
 
-SCOPES = ["https://www.googleapis.com/auth/cloud-platform"]# access to multiple services
+SCOPES = ["https://www.googleapis.com/auth/cloud-platform"]
 
-# Local ADC
-source, _ = google.auth.default(scopes=SCOPES)
 
-def impersonate(sa_email, project_id):
-   
-    def is_google_cloud_run():
-                return bool(
-                    os.getenv("K_SERVICE") or
-                    os.getenv("CLOUD_RUN_JOB")
-                )
-    
-            
-    if not is_google_cloud_run():
-        cred = impersonated_credentials.Credentials(
-                source_credentials=source,
-                target_principal=sa_email,
-                target_scopes=SCOPES,
-                lifetime=3600,
-            )
-        client = storage.Client(
-                    project=project_id,
-                    credentials=cred,
-                )
-        
-        
+def impersonate(sa_email: str, project_id: str):
+    source, _ = google.auth.default(scopes=SCOPES)
+    on_cloud_run = bool(os.getenv("K_SERVICE") or os.getenv("CLOUD_RUN_JOB"))
+    direct = os.getenv("TURBO_USE_ADC_DIRECT", "0") == "1"
+
+    if on_cloud_run or direct:
+        credentials = source
     else:
-        # Cloud Run uses its attached service account.
-        client = storage.Client()
+        credentials = impersonated_credentials.Credentials(
+            source_credentials=source,
+            target_principal=sa_email,
+            target_scopes=SCOPES,
+            lifetime=3600,
+        )
 
-    return client,cred
+    client = storage.Client(project=project_id, credentials=credentials)
+    return client, credentials

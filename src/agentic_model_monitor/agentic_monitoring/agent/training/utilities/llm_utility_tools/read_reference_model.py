@@ -1,3 +1,4 @@
+import os
 from google.cloud import storage
 import joblib
 import tempfile
@@ -18,12 +19,17 @@ def load_pipeline_from_gcs():
     Returns:
         The fitted pipeline object.
     """
-    gcs_uri= 'gs://training_request_bucket/reference_model/model.pkl'
+    gcs_uri = os.getenv('REFERENCE_MODEL_URI', 'gs://training_request_bucket/reference_model/model.pkl')
+    if not gcs_uri.startswith('gs://') or '/' not in gcs_uri[5:]:
+        raise ValueError('REFERENCE_MODEL_URI must be gs://bucket/object')
     # Parse GCS URI
     bucket_name, blob_name = gcs_uri.replace("gs://", "").split("/", 1)
 
     # Connect to GCS
-    client, _ = impersonate("training-runner@ac215-507918.iam.gserviceaccount.com",'ac215-507918')
+    client, _ = impersonate(
+        os.getenv('TRAINING_SERVICE_ACCOUNT', 'training-runner@ac215-507918.iam.gserviceaccount.com'),
+        os.getenv('GOOGLE_CLOUD_PROJECT', 'ac215-507918'),
+    )
 
     # Get bucket object
     bucket = client.bucket(bucket_name)

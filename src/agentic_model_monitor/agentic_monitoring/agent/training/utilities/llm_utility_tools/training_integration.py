@@ -26,11 +26,11 @@ def submit_experiment(
     )
 
     # 2. Complete the configuration
-    config = TrainingJobConfig(
-            **training_config.model_dump(),
-            experiment_id=experiment_id,
-            data_uri=data_uri
-            ).model_dump()
+    # RunConfig already has experiment_id. Expanding it alongside an explicit
+    # experiment_id raised TypeError: multiple values for keyword argument.
+    payload = training_config.model_dump() if hasattr(training_config, "model_dump") else dict(training_config)
+    payload.update(experiment_id=experiment_id, data_uri=data_uri)
+    config = TrainingJobConfig(**payload).model_dump()
 
     # 3. Upload the configuration
     config_uri = upload_training_config(

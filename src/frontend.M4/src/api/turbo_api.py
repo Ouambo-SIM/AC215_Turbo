@@ -73,8 +73,8 @@ REFERENCE_MODEL_URI = os.getenv(
     "gs://training_request_bucket/reference_model/model.pkl"
 )
 
-TRAINING_SERVICE_ACCOUNT = (
-    "training-runner@ac215-507918.iam.gserviceaccount.com"
+TRAINING_SERVICE_ACCOUNT = os.getenv(
+    "TRAINING_SERVICE_ACCOUNT", "training-runner@ac215-507918.iam.gserviceaccount.com"
 )
 AGENT_COMMAND = [sys.executable, "-m", "agentic_monitoring.main"]
 AGENT_TIMEOUT_S = int(os.getenv("AGENT_TIMEOUT_SECONDS", "900"))   # 15 minutes
@@ -95,6 +95,7 @@ app.add_middleware(
 
 JOBS: dict[str, dict] = {}       # in-memory job tracker
 _jobs_lock = threading.Lock()
+_agent_request_context = threading.local()
 
 
 def _now() -> str:
@@ -209,6 +210,10 @@ def _agent_env() -> dict:
         env.setdefault("SUPABASE_SERVICE_ROLE_KEY", env["SUPABASE_KEY"])
     if GS_BUCKET:
         env.setdefault("GCS_BUCKET_NAME", GS_BUCKET)
+    env["TURBO_RUN_MODE"] = getattr(_agent_request_context, "mode", "evaluation")
+    incident = getattr(_agent_request_context, "source_incident_id", None)
+    if incident:
+        env["TURBO_SOURCE_INCIDENT_ID"] = incident
     return env
 
 
@@ -264,8 +269,13 @@ def _agent_service_headers() -> dict:
 
 def _run_agent_service() -> dict:
     """Ask the deployed agent service (agentic_monitoring/app.py) to do the run: POST {AGENT_URL}/run."""
-    request = urllib.request.Request(f"{AGENT_URL}/run", data=b"", method="POST",
-                                     headers=_agent_service_headers())
+    payload = {
+        "mode": getattr(_agent_request_context, "mode", "evaluation"),
+        "source_incident_id": getattr(_agent_request_context, "source_incident_id", None),
+    }
+    headers = _agent_service_headers()
+    headers["Content-Type"] = "application/json"
+    request = urllib.request.Request(f"{AGENT_URL}/run", data=json.dumps(payload).encode(), method="POST", headers=headers)
     try:
         with urllib.request.urlopen(request, timeout=AGENT_TIMEOUT_S) as response:
             result = json.loads(response.read().decode("utf-8"))
@@ -298,7 +308,7 @@ def run_agent() -> dict:
     return result
 
 
-def _start_job(kind: str) -> dict:
+def _start_job(kind: str, source_incident_id: str | None = None) -> dict:
     with _jobs_lock:
         if any(j["status"] == "running" for j in JOBS.values()):
             raise HTTPException(409, "The agent is already working. Wait for it to finish.")
@@ -306,6 +316,8 @@ def _start_job(kind: str) -> dict:
         JOBS[job_id] = {"job_id": job_id, "kind": kind, "status": "running", "started_at": _now()}
 
     def work():
+        _agent_request_context.mode = kind
+        _agent_request_context.source_incident_id = source_incident_id
         try:
             JOBS[job_id].update(status="done", result=run_agent(), finished_at=_now())
         except subprocess.TimeoutExpired:
@@ -355,6 +367,12 @@ def _reference_model_client():
         scopes=["https://www.googleapis.com/auth/cloud-platform"]
     )
 
+    if os.getenv("TURBO_USE_ADC_DIRECT", "0") == "1" or os.getenv("K_SERVICE"):
+        return storage.Client(
+            project=os.getenv("GOOGLE_CLOUD_PROJECT", "ac215-507918"),
+            credentials=source_credentials,
+        )
+
     credentials = impersonated_credentials.Credentials(
         source_credentials=source_credentials,
         target_principal=TRAINING_SERVICE_ACCOUNT,
@@ -365,15 +383,15 @@ def _reference_model_client():
     )
 
     return storage.Client(
-        project="ac215-507918",
+        project=os.getenv("GOOGLE_CLOUD_PROJECT", "ac215-507918"),
         credentials=credentials
     )
 
 
 def _upload_reference_model(data: bytes) -> str:
-    bucket_name, blob_name = (
-        REFERENCE_MODEL_URI[5:].split("/", 1)
-    )
+    if not REFERENCE_MODEL_URI.startswith("gs://") or "/" not in REFERENCE_MODEL_URI[5:]:
+        raise ValueError("REFERENCE_MODEL_URI must be gs://bucket/path")
+    bucket_name, blob_name = REFERENCE_MODEL_URI[5:].split("/", 1)
 
     client = _reference_model_client()
     blob = client.bucket(bucket_name).blob(blob_name)
@@ -391,6 +409,19 @@ def _upload_reference_model(data: bytes) -> str:
 @app.get("/health")
 def health():
     return {"status": "ok", "storage": f"gs://{GS_BUCKET}/{GCS_PREFIX}" if GS_BUCKET else "local"}
+
+
+@app.get("/ready")
+def ready():
+    """Non-secret setup summary. Does not authenticate or call paid/cloud APIs."""
+    flags = {
+        "supabase": bool(os.getenv("SUPABASE_URL") and (os.getenv("SUPABASE_SERVICE_ROLE_KEY") or os.getenv("SUPABASE_KEY"))),
+        "openai": bool(os.getenv("OPENAI_API_KEY")),
+        "wandb": bool(os.getenv("WANDB_API_KEY")),
+        "reference_model_uri": REFERENCE_MODEL_URI.startswith("gs://"),
+        "google_credentials_file": bool(os.getenv("GOOGLE_APPLICATION_CREDENTIALS") and Path(os.environ["GOOGLE_APPLICATION_CREDENTIALS"]).is_file()),
+    }
+    return {"configured": all(flags.values()), "checks": flags, "note": "Credentials and cloud permissions are not verified by this endpoint."}
 
 
 # @app.post("/models/upload")
@@ -456,6 +487,10 @@ async def upload_model(file: UploadFile = File(...)):
                 "Failed to upload reference model to GCS."
             ) from e
 
+        BASELINE_PATH.parent.mkdir(parents=True, exist_ok=True)
+        _backup_baseline()
+        BASELINE_PATH.write_bytes(data)
+
         reg = _registry()
 
         reg["production_model_version"] = "production_latest"
@@ -482,10 +517,17 @@ def start_evaluation():
     return _start_job("evaluation")
 
 
+class ExperimentRequest(BaseModel):
+    incident_id: str | None = None
+
+
 @app.post("/experiments")
-def start_experiment():
-    """Button: Start experiment / Re-run. Runs the agent again."""
-    return _start_job("experiment")
+def start_experiment(request: ExperimentRequest | None = None):
+    """User explicitly requests an experiment; pass that intent to the agent."""
+    incident = request.incident_id if request else None
+    if incident and not _safe_id(incident):
+        raise HTTPException(400, "Invalid incident_id")
+    return _start_job("experiment", source_incident_id=incident)
 
 
 @app.get("/jobs/{job_id}")
@@ -532,7 +574,7 @@ def _fetch_trained_model(incident_id: str, experiment_id: str, dest: Path) -> No
     from google.cloud import storage
     bucket_name, blob_name = uri[5:].split("/", 1)
     dest.parent.mkdir(parents=True, exist_ok=True)
-    storage.Client().bucket(bucket_name).blob(blob_name).download_to_filename(str(dest))
+    _reference_model_client().bucket(bucket_name).blob(blob_name).download_to_filename(str(dest))
 
 
 @app.post("/decisions")
@@ -552,6 +594,9 @@ def save_decision(req: DecisionRequest):
         if not candidate.exists():
             _fetch_trained_model(incident_id, experiment_id, candidate)   # trained by the training job
         if candidate.exists():
+            # The monitoring agent reads REFERENCE_MODEL_URI, not the local artifacts path.
+            # Update the real reference model BEFORE recording successful promotion.
+            _upload_reference_model(candidate.read_bytes())
             BASELINE_PATH.parent.mkdir(parents=True, exist_ok=True)
             _backup_baseline()
             shutil.copy2(candidate, BASELINE_PATH)

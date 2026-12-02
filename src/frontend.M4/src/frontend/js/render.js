@@ -52,6 +52,17 @@ function renderRecommendation(rec) {
 // Experiment summaries: read the common field names, show anything else as key/value.
 const pick = (o, keys) => keys.map((k) => o?.[k]).find((v) => v != null);
 function metricsOf(e) {
+    // Actual AgentResponse.experiments[] has metric_comparison[], unlike legacy UI mocks.
+    const comparisons = Array.isArray(e?.metric_comparison) ? e.metric_comparison : [];
+    if (comparisons.length) {
+        const base = {}, cand = {};
+        for (const row of comparisons) {
+            if (!row.metric) continue;
+            if (typeof row.baseline === "number") base[row.metric] = row.baseline;
+            if (typeof row.candidate === "number") cand[row.metric] = row.candidate;
+        }
+        return { base, cand };
+    }
     return {
         base: pick(e, ["baseline_metrics", "baseline", "production_metrics", "production"]) || {},
         cand: pick(e, ["candidate_metrics", "candidate", "metrics"]) || {}
@@ -61,7 +72,12 @@ function metricsOf(e) {
 const failed = (e) => /fail|error|cancel/i.test(e?.status || "") || !!e?.error;
 const score = (m) => m.mae ?? m.best_test_rmse ?? m.rmse ?? m.best_cv_rmse ?? Infinity;
 function bestExperiment(r) {
-    const exps = ((r && r.experiments) || []).filter((e) => !failed(e) && Object.keys(metricsOf(e).cand).length);
+    const exps = ((r && r.experiments) || []).filter((e) => {
+        if (failed(e) || !Object.keys(metricsOf(e).cand).length) return false;
+        // For the actual agent contract, do not allow approval without a model artifact.
+        if (Array.isArray(e.metric_comparison)) return typeof e.artifact_ref === "string" && e.artifact_ref.startsWith("gs://");
+        return true; // Compatibility with existing fake-API browser tests.
+    });
     return exps.sort((a, b) => score(metricsOf(a).cand) - score(metricsOf(b).cand))[0];
 }
 function fmt(v) { return typeof v === "number" ? (Math.abs(v) < 1 ? v.toFixed(3) : v.toFixed(2)) : (v ?? "–"); }
@@ -69,7 +85,7 @@ function fmt(v) { return typeof v === "number" ? (Math.abs(v) < 1 ? v.toFixed(3)
 function renderExperiments(exps) {
     $("experimentsSection").classList.toggle("hidden", !exps.length);
     if (!exps.length) return;
-    const known = new Set(["experiment_id", "experiment_type", "status", "baseline_metrics", "baseline", "production_metrics", "production", "candidate_metrics", "candidate", "metrics"]);
+    const known = new Set(["experiment_id", "experiment_type", "status", "baseline_metrics", "baseline", "production_metrics", "production", "candidate_metrics", "candidate", "metrics", "metric_comparison", "artifact_ref", "experiment", "summary"]);
     $("experimentsList").innerHTML = exps.map((e) => {
         const { base, cand } = metricsOf(e);
         const names = [...new Set([...Object.keys(base), ...Object.keys(cand)])];
@@ -84,11 +100,13 @@ function renderExperiments(exps) {
             return `<tr><td>${esc(m.toUpperCase())}</td><td>${esc(fmt(b))}</td><td class="${cls}">${esc(fmt(c))}</td></tr>`;
         }).join("");
         const extra = Object.entries(e).filter(([k, v]) => !known.has(k) && (typeof v !== "object" || v === null));
+        const expType = e.experiment_type || e.experiment?.experiment_type || "experiment";
         return `<div class="exp-block">
             <div class="exp-head">
-                <div><div class="cat">${esc(words(e.experiment_type || "experiment"))}</div><strong>${esc(e.experiment_id || "")}</strong></div>
+                <div><div class="cat">${esc(words(expType))}</div><strong>${esc(e.experiment_id || "")}</strong></div>
                 <span class="pill"${failed(e) ? ' style="background:#fef2f2;color:#b91c1c;"' : ""}>${esc(e.status || (failed(e) ? "failed" : ""))}</span>
             </div>
+            ${e.summary ? `<p class="muted">${esc(e.summary)}</p>` : ""}
             ${rows ? `<table class="exp-table"><thead><tr><th>Metric</th><th>Production</th><th>Candidate</th></tr></thead><tbody>${rows}</tbody></table>`
                    : '<p class="muted">No metrics returned.</p>'}
             ${extra.length ? `<dl class="kv">${extra.map(([k, v]) => `<dt>${esc(words(k))}</dt><dd>${esc(fmt(v))}</dd>`).join("")}</dl>` : ""}

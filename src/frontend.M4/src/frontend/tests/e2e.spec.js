@@ -151,3 +151,25 @@ test.describe("error states", () => {
     await expect(page.locator("#finalCard")).toContainText("the model was not replaced");
   });
 });
+
+// The real agent returns metric_comparison[] and artifact_ref, unlike earlier mock screens.
+test("accepts actual AgentResponse experiment format", async ({ page }) => {
+  const realFormat = {
+    experiment_id: "actual-exp-1",
+    experiment: { experiment_type: "same_model_retraining" },
+    summary: "Candidate evaluated on held-out observations.",
+    metric_comparison: [
+      { metric: "rmse", baseline: 11.0, candidate: 9.5, improvement_pct: 13.6 },
+      { metric: "bias", baseline: -1.0, candidate: -0.5, improvement_pct: null },
+    ],
+    artifact_ref: "gs://example-test-bucket/training/model.joblib",
+  };
+  const { calls } = await installFakeApi(page, { experiment: realFormat });
+  await page.goto("/index.html");
+  await uploadModel(page);
+  await page.click("#startExperimentBtn");
+  await expect(page.locator("#experimentsList")).toContainText("RMSE");
+  await expect(page.locator("#approveBtn")).toBeEnabled();
+  await page.click("#approveBtn");
+  expect(calls.find((c) => c.path === "/decisions").body.experiment_id).toBe("actual-exp-1");
+});

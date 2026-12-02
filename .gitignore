@@ -24,3 +24,11 @@ pytest-results.xml
 
 # Local Python environments
 .venv/
+
+# MS4 product local integration secrets and backups
+secrets/turbo.env
+.ms4-integration-backups/
+.ms4-product-backups/
+
+secrets/*
+!secrets/*.example

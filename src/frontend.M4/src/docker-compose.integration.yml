@@ -1,0 +1,37 @@
+name: turbo-ms4
+services:
+  turbo-api:
+    build:
+      context: ../..
+      dockerfile: frontend.M4/src/api/Dockerfile.integrated
+    env_file:
+      - ../../../secrets/turbo.env
+    environment:
+      AGENT_URL: ""
+      ARTIFACTS_DIR: /app/artifacts
+      GOOGLE_APPLICATION_CREDENTIALS: /app/adc.json
+      PYTHONUNBUFFERED: "1"
+    volumes:
+      - ${HOME}/.config/gcloud/application_default_credentials.json:/app/adc.json:ro
+      - turbo-artifacts:/app/artifacts
+    healthcheck:
+      test: ["CMD", "/app/.venv/bin/python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health',timeout=4)"]
+      interval: 10s
+      timeout: 8s
+      retries: 10
+      start_period: 45s
+    restart: unless-stopped
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    ports:
+      - "127.0.0.1:${TURBO_PORT:-8080}:80"
+    environment:
+      API_UPSTREAM: http://turbo-api:8080
+    depends_on:
+      turbo-api:
+        condition: service_healthy
+    restart: unless-stopped
+volumes:
+  turbo-artifacts:

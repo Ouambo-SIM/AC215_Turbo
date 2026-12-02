@@ -31,7 +31,7 @@ class GSBucketSync:
 
     ):
   
-        self.client, _ = impersonate('ac215-final-project@apcpmp215.iam.gserviceaccount.com',project_ID)
+        self.client, _ = impersonate(os.getenv('ARTIFACTS_SERVICE_ACCOUNT', 'ac215-final-project@apcpmp215.iam.gserviceaccount.com'), project_ID)
         self.bucket = self.client.bucket(bucket_name)
         self.bucket_name = bucket_name
 

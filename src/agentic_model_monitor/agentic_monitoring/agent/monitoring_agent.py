@@ -84,7 +84,9 @@ class MonitoringAgent:
         incident_id: str,
         model_info: dict,
         SUPABASE_URL,
-        SUPABASE_KEY
+        SUPABASE_KEY,
+        run_mode: str = "evaluation",
+        source_incident_id: str | None = None,
     ) -> AgentResponse:
 
         # Load data once
@@ -105,12 +107,27 @@ class MonitoringAgent:
             "model_info": model_info
         }
         memory_snapshot = runtime_context.memory.model_dump_json(indent=2)
+        if run_mode == "experiment":
+            stage_prompt = (
+                "The user explicitly requested an experiment after an earlier evaluation "
+                f"(incident {source_incident_id or 'not supplied'}). "
+                "Investigate the available data, then plan and call run_experiment "
+                "and evaluate_experiment if a safe valid experiment is possible. "
+                "Report any unavailable training service or failed run truthfully. "
+                "Never invent metrics, artifacts, or a successful training result. "
+            )
+        else:
+            stage_prompt = (
+                "This is the initial evaluation stage. Profile the data and evaluate drift; "
+                "recommend an experiment if warranted, but do not start training yet. "
+            )
+
         result = Runner.run_sync(
             self.agent,
             (
-                "Investigate this incident. Start with data_profile, "
+                stage_prompt + "Investigate this incident. Start with data_profile, "
                 "then call other available tools as justified. "
-                "Run and evaluate experiments when warranted. "
+                "Follow the stage-specific instructions above. "
                 "Return a structured AgentNarrative. "
                 "Python will assemble the experiment results.\n"
                 + json.dumps(incident_context, default=str)
