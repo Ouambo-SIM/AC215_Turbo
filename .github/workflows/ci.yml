@@ -40,6 +40,8 @@ jobs:
   browser-tests:
     name: Playwright frontend unit and E2E tests
     runs-on: ubuntu-latest
+    container:
+      image: mcr.microsoft.com/playwright:v1.63.0-noble
     timeout-minutes: 20
     defaults:
       run:
@@ -56,8 +58,6 @@ jobs:
           python-version: '3.13'
       - name: Install frontend dependencies
         run: npm ci
-      - name: Install Chromium browser and system dependencies
-        run: npx playwright install --with-deps chromium
       - name: Execute browser tests
         run: npm test
       - name: Upload browser test report
