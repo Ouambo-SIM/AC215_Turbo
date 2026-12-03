@@ -30,7 +30,9 @@ jobs:
             supabase python-dotenv fastapi httpx python-multipart \
             google-auth google-cloud-storage
       - name: Run backend checks and enforce coverage
-        run: just ci
+        run: |
+          python3 -m pip install xgboost
+          just ci
       - name: Upload backend test and coverage reports
         if: always()
         uses: actions/upload-artifact@v4
