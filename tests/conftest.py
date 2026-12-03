@@ -3,19 +3,20 @@
 import sys
 from pathlib import Path
 
+import pytest
+from fastapi.testclient import TestClient
+
 ROOT = Path(__file__).resolve().parents[1]
 
 for path in (
     ROOT / "src",
     ROOT / "src" / "agentic_model_monitor",
+    ROOT / "src" / "frontend.M4" / "src" / "api",
 ):
     if str(path) not in sys.path:
         sys.path.insert(0, str(path))
 
 
-# Shared FastAPI test client for the root test suite.
-import pytest
-from fastapi.testclient import TestClient
 
 
 @pytest.fixture

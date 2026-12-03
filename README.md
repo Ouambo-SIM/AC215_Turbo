@@ -48,7 +48,7 @@ The arrows show the intended overall workflow; **not every cross-component hando
     ├── data_processor/           # validated features, Parquet outputs, trainer config
     ├── agentic_model_monitor/    # OpenAI Agents SDK monitoring agent (+ Cloud Run app.py)
     ├── training/                 # configuration-driven Cloud Run training job (W&B)
-    └── frontend/                 # Turbo dashboard + FastAPI bridge + Docker/Compose
+    └── frontend.M4/src/          # Turbo dashboard + FastAPI bridge + Docker/Compose
 ```
 
 | Component | Role | Details |
@@ -57,7 +57,7 @@ The arrows show the intended overall workflow; **not every cross-component hando
 | **Data processor** | Supabase snapshots, validated features, Parquet outputs, trainer configurations, DVC reproducibility | [README](src/data_processor/README.md) |
 | **Monitoring agent** | Investigates drift and model error, runs candidate experiments, writes a structured recommendation to GCS | [README](src/agentic_model_monitor/README.md) |
 | **Training** | Cloud Run job: time-series CV, hyperparameter tuning, W&B tracking, model storage in GCS | [README](src/training/README.md) |
-| **Frontend + API** | Dashboard and FastAPI bridge for evaluations, experiments and human decisions | [README](src/frontend/README.md) |
+| **Frontend + API** | Dashboard and FastAPI bridge for evaluations, experiments and human decisions | [README](src/frontend.M4/src/frontend/README.md) |
 
 ## The application: frontend and API
 
@@ -82,7 +82,7 @@ The monitoring agent is also deployable on its own (`src/agentic_model_monitor/a
 
 Prerequisites: Docker with Docker Compose, and a Google login for the shared bucket (`gcloud auth application-default login`).
 
-Create a secrets file **outside the repository** at `../secrets/turbo.env` (relative to the repo root) with:
+Create a git-ignored secrets file at `secrets/turbo.env` (relative to the repo root) with:
 
 ```text
 SUPABASE_URL=...
@@ -94,8 +94,7 @@ WANDB_API_KEY=...      # only if the agent uses W&B
 Then, from the repository root:
 
 ```bash
-cd src/frontend
-docker compose up --build
+docker compose -f src/frontend.M4/src/docker-compose.integration.yml up --build
 ```
 
 Open <http://localhost:8080>.
@@ -164,3 +163,30 @@ Keep API keys, tokens and service-account credentials out of source control. Use
 ## Team
 
 Course AC215 — Team Turbo.
+
+## MS4 CI verification (updated)
+
+The current product implementation is under `src/frontend.M4/src`, **not** the earlier
+`src/frontend` path. The GitHub Actions workflow runs on pushes and pull requests and
+contains three jobs: Python lint/tests with a hard **50% backend coverage gate**,
+Playwright Chromium tests, and Docker builds of the API and dashboard.
+
+From the repository root, run `just ci` after installing Python test dependencies.
+The same command produces `coverage.xml` and `pytest-results.xml`. A reported
+percentage of at least 50% is required; a workflow that fails that threshold is
+**not** a passing submission. The measured source modules are `turbo_api`,
+`data_processor.monitoring_data`, and `agentic_monitoring.agent.evaluation_evidence`;
+other agent and training modules are not in this specific coverage denominator and
+should have separately measured tests if their scope is required by the TF.
+Run browser tests with `cd src/frontend.M4/src/frontend && npm ci && npx playwright
+install chromium && npm test`.
+
+The local Docker integration command is
+`docker compose -f src/frontend.M4/src/docker-compose.integration.yml up --build -d`.
+This compose configuration expects a private `secrets/turbo.env` and local Google
+Application Default Credentials; this **does not meet a literal zero-manual-config
+startup expectation** until local-only defaults are supplied or TF-approved.
+No external cloud credentials should ever be added to GitHub Actions for MS4 tests.
+
+**Submission:** the course requests the `milestone4` branch and its full commit SHA,
+not merely the `feature/ms4-product-integration` development branch.

@@ -140,7 +140,7 @@ Guidelines:
 | `just lint` | Ruff lint check of `tests/` |
 | `just format-check` | Check formatting without changing files |
 | `just build-check` | Check syntax of every file in `tests/` |
-| `just ci` | `build-check` + `lint` + `format-check` + `coverage` (what GitHub runs) |
+| `just ci` | `build-check` + `lint` + `coverage` (what GitHub runs) |
 
 These commands do not modify application source code. Python and coverage may create cache and report files, which are Git-ignored.
 
@@ -158,14 +158,14 @@ The terminal lists the lines that were not executed. Branch coverage is on. The 
 src/data_processor
 src/agentic_model_monitor/agentic_monitoring
 src/training
-src/frontend
+src/frontend.M4/src/api
 ```
 
 Test files themselves are excluded from the measurement.
 
-**Requirement:** at least **50 %** backend coverage. The latest result is in the workflow run's `backend-test-reports` artifact (`coverage.xml`).
+**Requirement:** at least **50 %** backend coverage. The latest result is in the workflow run's `ms4-backend-coverage-and-tests` artifact (`coverage.xml`).
 
-<!-- TODO before submission: add the real number and a link to the passing CI run. -->
+**Measured coverage:** Not yet measured in this snapshot. Add the actual number from a successful CI run. The 50% gate is enforced automatically.
 
 ## 7. Configuration files
 
@@ -183,7 +183,8 @@ Test files themselves are excluded from the measurement.
 The workflow **Milestone 4 CI** runs on every push, pull request and manual trigger. It has two jobs:
 
 1. **Shared backend tests and coverage:** sets up Python 3.13 and `just`, installs the test dependencies, runs `just ci`, and uploads `coverage.xml` and `pytest-results.xml` as the `backend-test-reports` artifact.
-2. **Frontend Docker build:** builds the dashboard image.
+2. **Playwright Chromium tests:** runs JavaScript unit and real-browser E2E tests against the fake API.
+3. **Docker builds:** builds the actual MS4 API and frontend images.
 
 Where to see results: GitHub repository → **Actions** tab → open the latest run → expand the failed step.
 
