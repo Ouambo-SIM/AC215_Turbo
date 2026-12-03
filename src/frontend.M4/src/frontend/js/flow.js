@@ -48,13 +48,19 @@ async function runExperiment() {
         state.experiment = result;
         t.close();
         const ok = !!bestExperiment(result);
-        toast(ok ? "Experiment finished. Review it and decide."
-                 : "The experiment did not produce a new model. Read the summary, then Re-run or keep the current model.",
+        toast(ok ? "Experiment evaluated. Review the comparison before approving."
+                 : "Candidate comparison is incomplete. Approval is disabled; check the experiment details or re-run.",
               ok ? "success" : "error");
         renderEvaluation(result);
         $("experimentControls").classList.add("hidden");
         $("decisionControls").classList.remove("hidden");
         $("approveBtn").disabled = !ok;
+        $("approveBtn").title = ok
+            ? "Promote the evaluated candidate model to the active reference model"
+            : "Unavailable until a trained candidate has a valid baseline comparison and model artifact";
+        $("approvalHint").textContent = ok
+            ? "Approve replaces the active reference model with the evaluated candidate."
+            : "Approval unavailable: no verified baseline–candidate comparison and model artifact. You can re-run or keep the current model.";
         setStep(4);
         (ok ? $("experimentsSection") : $("evaluationView")).scrollIntoView({ behavior: "smooth", block: "start" });
     } catch (e) {
@@ -66,6 +72,10 @@ async function runExperiment() {
 
 async function decide(decision) {
     const best = bestExperiment(state.experiment);
+    if (decision === "approve" && !best) {
+        toast("Approval is unavailable without a verified candidate comparison.", "error");
+        return;
+    }
     ["approveBtn", "rejectBtn", "rerunBtn"].forEach((id) => ($(id).disabled = true));
     const t = toast(decision === "approve" ? "Approving the new model…" : "Keeping the current model…", "loading", { sticky: true });
     try {
@@ -86,6 +96,7 @@ async function decide(decision) {
         toast("Could not save the decision: " + e.message, "error");
     }
     ["approveBtn", "rejectBtn", "rerunBtn"].forEach((id) => ($(id).disabled = false));
+    $("approveBtn").disabled = !bestExperiment(state.experiment);
 }
 
 $("startExperimentBtn").addEventListener("click", runExperiment);

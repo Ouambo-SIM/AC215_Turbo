@@ -73,7 +73,7 @@ def test_missing_evaluation_requires_human_review(evaluation):
     assert response.recommendation.action == "REQUEST_HUMAN_REVIEW"
     assert response.recommendation.requires_approval is True
     assert response.experiments[0].metric_comparison == []
-    assert "unavailable" in response.experiments[0].summary
+    assert "could not be compared" in response.experiments[0].summary
 
 
 def test_unshared_metric_is_skipped_and_zero_baseline_is_safe():

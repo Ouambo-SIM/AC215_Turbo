@@ -18,6 +18,7 @@ def build_agent_response(
 
     experiments = []
     evaluation_incomplete = False
+    evaluation_errors = []
 
     for experiment_id, training_result in (
         context.training_results.items()
@@ -68,10 +69,13 @@ def build_agent_response(
 
         else:
             evaluation_incomplete = True
-
+            reason = evaluation.get("error") if isinstance(evaluation, dict) else None
+            if reason:
+                evaluation_errors.append(str(reason)[:350])
             summary = (
-                "Training completed successfully, "
-                "but evaluation results are unavailable."
+                "Training completed, but the candidate could not be compared "
+                "with the baseline on the evaluation dataset."
+                + (f" Reason: {reason}" if reason else "")
             )
 
         experiments.append(
@@ -94,7 +98,11 @@ def build_agent_response(
                 "At least one trained candidate has "
                 "not been successfully evaluated."
             ),
-            risks=["Candidate performance is unverified."],
+            expected_benefit=(
+                "Not measured. Baseline and candidate metrics must be compared "
+                "on the same evaluation dataset before promotion."
+            ),
+            risks=["Candidate performance is unverified; promotion is blocked."],
             requires_approval=True,
         )
 

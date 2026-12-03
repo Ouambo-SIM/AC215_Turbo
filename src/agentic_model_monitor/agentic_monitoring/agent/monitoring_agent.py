@@ -195,6 +195,24 @@ class MonitoringAgent:
                 if tool_output.get("status") != "COMPLETED":
                     raise RuntimeError("Training did not complete: " + str(tool_output)[:500])
 
+            # A completed training job is not a validated candidate. Compare the
+            # fitted baseline and candidate on the same observed dataset before
+            # allowing any model-promotion decision.
+            from .tools.evaluate_experiment import _evaluate_experiment_impl
+            try:
+                _evaluate_experiment_impl(
+                    RunContextWrapper(context=runtime_context),
+                    tool_output["experiment_id"],
+                )
+                print("EXPERIMENT: baseline/candidate comparison completed", flush=True)
+            except Exception as exc:
+                # Report incomplete evidence rather than inventing metrics or
+                # claiming a model is eligible for production promotion.
+                runtime_context.evaluation_results[tool_output["experiment_id"]] = {
+                    "error": f"{type(exc).__name__}: {exc}"
+                }
+                print("EXPERIMENT: model comparison unavailable:", repr(exc), flush=True)
+
             # Only summarize observed Python/W&B results. No tools are exposed.
             summary_agent = Agent[MonitoringContext](
                 name="Retail Forecast Experiment Summary",

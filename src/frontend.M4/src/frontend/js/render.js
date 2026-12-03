@@ -43,7 +43,8 @@ function renderRecommendation(rec) {
     $("recAction").textContent = words(rec.action || "No action");
     $("recSummary").textContent = rec.summary || "";
     $("recRationale").textContent = rec.rationale || "–";
-    $("recBenefit").textContent = rec.expected_benefit || "–";
+    $("recBenefit").textContent = rec.expected_benefit ||
+        "Not measured. A verified baseline–candidate comparison is required.";
     $("recRisks").innerHTML = (rec.risks || []).map((x) => `<li>${esc(x)}</li>`).join("") || "<li>None listed</li>";
     $("recApproval").textContent = rec.requires_approval ? "⚠️ Requires human approval" : "No approval required";
     $("recApproval").style.color = rec.requires_approval ? "var(--warning)" : "var(--text-muted)";
@@ -73,10 +74,17 @@ const failed = (e) => /fail|error|cancel/i.test(e?.status || "") || !!e?.error;
 const score = (m) => m.mae ?? m.best_test_rmse ?? m.rmse ?? m.best_cv_rmse ?? Infinity;
 function bestExperiment(r) {
     const exps = ((r && r.experiments) || []).filter((e) => {
-        if (failed(e) || !Object.keys(metricsOf(e).cand).length) return false;
-        // For the actual agent contract, do not allow approval without a model artifact.
-        if (Array.isArray(e.metric_comparison)) return typeof e.artifact_ref === "string" && e.artifact_ref.startsWith("gs://");
-        return true; // Compatibility with existing fake-API browser tests.
+        if (failed(e)) return false;
+        const { base, cand } = metricsOf(e);
+        if (!Object.keys(base).length || !Object.keys(cand).length) return false;
+        // Real agent responses must carry comparable finite RMSE measurements
+        // and an actual model artifact. Never use W&B training metrics alone.
+        if (Array.isArray(e.metric_comparison)) {
+            return typeof e.artifact_ref === "string" && e.artifact_ref.startsWith("gs://") &&
+                e.metric_comparison.some((m) => m.metric === "rmse" &&
+                    Number.isFinite(m.baseline) && Number.isFinite(m.candidate));
+        }
+        return true; // Legacy simulated API fixtures used by browser tests.
     });
     return exps.sort((a, b) => score(metricsOf(a).cand) - score(metricsOf(b).cand))[0];
 }

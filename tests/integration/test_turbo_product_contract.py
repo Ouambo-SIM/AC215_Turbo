@@ -10,6 +10,11 @@ def test_approval_promotes_the_model_used_by_agent(client, monkeypatch):
     path = turbo_api.ARTIFACTS_DIR / incident / experiment / "training_result.joblib"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(model)
+    (path.parents[1] / "agent_decision.json").write_text(json.dumps({"experiments": [{
+        "experiment_id": experiment,
+        "artifact_ref": "gs://test-bucket/candidate.joblib",
+        "metric_comparison": [{"metric": "rmse", "baseline": 10.0, "candidate": 9.0}],
+    }]}), encoding="utf-8")
     uploaded = []
     monkeypatch.setattr(turbo_api, "_upload_reference_model", lambda b: uploaded.append(b) or "gs://test/ref.pkl")
     response = client.post("/decisions", json={"decision":"approve","incident_id":incident,"experiment_id":experiment})

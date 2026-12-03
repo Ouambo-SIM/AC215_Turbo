@@ -38,6 +38,7 @@ Without GS_BUCKET everything stays local (fine for a laptop demo).
 from __future__ import annotations
 
 import json
+import math
 import os
 import shutil
 import subprocess
@@ -598,6 +599,37 @@ def _fetch_trained_model(incident_id: str, experiment_id: str, dest: Path) -> No
     _reference_model_client().bucket(bucket_name).blob(blob_name).download_to_filename(str(dest))
 
 
+def _verified_candidate(incident_id: str, experiment_id: str) -> dict:
+    """Reject promotion without recorded, comparable evaluation evidence."""
+    path = ARTIFACTS_DIR / incident_id / "agent_decision.json"
+    if not path.is_file():
+        raise HTTPException(409, "Experiment evidence is missing. Run and evaluate an experiment first.")
+    try:
+        record = json.loads(path.read_text(encoding="utf-8"))
+    except (ValueError, OSError) as exc:
+        raise HTTPException(409, "Experiment evidence cannot be read.") from exc
+    experiment = next(
+        (e for e in record.get("experiments", [])
+         if isinstance(e, dict) and e.get("experiment_id") == experiment_id),
+        None,
+    )
+    if not experiment or not str(experiment.get("artifact_ref") or "").startswith("gs://"):
+        raise HTTPException(409, "No trained candidate artifact is recorded for this experiment.")
+    if not any(
+        row.get("metric") == "rmse"
+        and isinstance(row.get("baseline"), (float, int))
+        and isinstance(row.get("candidate"), (float, int))
+        and not isinstance(row.get("baseline"), bool)
+        and not isinstance(row.get("candidate"), bool)
+        and math.isfinite(row["baseline"])
+        and math.isfinite(row["candidate"])
+        for row in (experiment.get("metric_comparison") or [])
+        if isinstance(row, dict)
+    ):
+        raise HTTPException(409, "Baseline–candidate RMSE comparison is incomplete. Promotion blocked.")
+    return experiment
+
+
 @app.post("/decisions")
 def save_decision(req: DecisionRequest):
     """Human approval. Only an approval can replace the production model."""
@@ -610,7 +642,10 @@ def save_decision(req: DecisionRequest):
     reg = _registry()
     promoted = False
 
-    if req.decision == "approve" and incident_id and experiment_id:
+    if req.decision == "approve":
+        if not incident_id or not experiment_id:
+            raise HTTPException(400, "Approval requires incident_id and experiment_id.")
+        _verified_candidate(incident_id, experiment_id)
         candidate = ARTIFACTS_DIR / incident_id / experiment_id / "training_result.joblib"
         if not candidate.exists():
             _fetch_trained_model(incident_id, experiment_id, candidate)   # trained by the training job

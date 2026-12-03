@@ -91,7 +91,7 @@ def compare_models(
     }
 #################################################################
 
-def evaluate_experiment(
+def _evaluate_experiment_impl(
     ctx: RunContextWrapper[MonitoringContext],
     experiment_id: str
 ) -> dict:
@@ -175,5 +175,5 @@ if main := __name__ == "__main__":
     else:
         print("Please run it in debug mode with 'debug' argument to evaluate a specific experiment.")
 
-evaluate_experiment = function_tool(evaluate_experiment)
+evaluate_experiment = function_tool(_evaluate_experiment_impl)
 

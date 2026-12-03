@@ -138,7 +138,9 @@ test.describe("error states", () => {
 
     await expect(page.locator("#decisionControls")).toBeVisible();
     await expect(page.locator("#approveBtn")).toBeDisabled();
-    await expect(page.locator("#toastWrap")).toContainText("did not produce a new model");
+    await expect(page.locator("#toastWrap")).toContainText("Candidate comparison is incomplete");
+    await expect(page.locator("#approvalHint")).toContainText("Approval unavailable");
+    await expect(page.locator("#recBenefit")).not.toBeEmpty();
   });
 
   test("warns when an approved model could not be replaced", async ({ page }) => {
@@ -172,4 +174,21 @@ test("accepts actual AgentResponse experiment format", async ({ page }) => {
   await expect(page.locator("#approveBtn")).toBeEnabled();
   await page.click("#approveBtn");
   expect(calls.find((c) => c.path === "/decisions").body.experiment_id).toBe("actual-exp-1");
+});
+
+// Real agent response with artifact but no evaluation metrics cannot be promoted.
+test("blocks approval for an unverified real agent experiment", async ({ page }) => {
+  const incomplete = {
+    experiment_id: "unverified-1",
+    summary: "Training completed but baseline evaluation failed.",
+    metric_comparison: [],
+    artifact_ref: "gs://example-bucket/candidate.joblib",
+  };
+  const { calls } = await installFakeApi(page, { experiment: incomplete });
+  await page.goto("/index.html");
+  await uploadModel(page);
+  await page.click("#startExperimentBtn");
+  await expect(page.locator("#approveBtn")).toBeDisabled();
+  await expect(page.locator("#approvalHint")).toContainText("Approval unavailable");
+  expect(calls.some((c) => c.path === "/decisions")).toBe(false);
 });

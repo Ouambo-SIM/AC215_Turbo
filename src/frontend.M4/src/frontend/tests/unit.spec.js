@@ -48,16 +48,16 @@ test.describe("fmt (number display)", () => {
 test.describe("bestExperiment (which candidate to approve)", () => {
   test("picks the candidate with the lowest MAE", async ({ page }) => {
     const id = await page.evaluate(() => bestExperiment({ experiments: [
-      { experiment_id: "a", status: "completed", candidate_metrics: { mae: 9.5 } },
-      { experiment_id: "b", status: "completed", candidate_metrics: { mae: 8.2 } },
+      { experiment_id: "a", status: "completed", baseline_metrics: { mae: 10 }, candidate_metrics: { mae: 9.5 } },
+      { experiment_id: "b", status: "completed", baseline_metrics: { mae: 10 }, candidate_metrics: { mae: 8.2 } },
     ] }).experiment_id);
     expect(id).toBe("b");
   });
 
   test("ignores failed experiments", async ({ page }) => {
     const id = await page.evaluate(() => bestExperiment({ experiments: [
-      { experiment_id: "bad", status: "failed", candidate_metrics: { mae: 1 } },
-      { experiment_id: "ok", status: "completed", candidate_metrics: { mae: 9 } },
+      { experiment_id: "bad", status: "failed", baseline_metrics: { mae: 10 }, candidate_metrics: { mae: 1 } },
+      { experiment_id: "ok", status: "completed", baseline_metrics: { mae: 10 }, candidate_metrics: { mae: 9 } },
     ] }).experiment_id);
     expect(id).toBe("ok");
   });
