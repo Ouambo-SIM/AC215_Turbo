@@ -1,0 +1,25 @@
+# Credential-free UI demonstration ONLY; the API is simulated, not FastAPI.
+name: turbo-ms4-mock-demo
+services:
+  mock-api:
+    image: python:3.13-alpine
+    working_dir: /app
+    volumes:
+      - ./frontend:/app:ro
+    command: python3 dev/mock_server.py --host 0.0.0.0 --port 8000 --delay 2
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    environment:
+      API_UPSTREAM: http://mock-api:8000
+    ports:
+      - "127.0.0.1:${TURBO_MOCK_PORT:-8081}:80"
+    depends_on:
+      mock-api:
+        condition: service_healthy

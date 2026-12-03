@@ -134,12 +134,13 @@ def main():
     global OPTS
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--port", type=int, default=8000)
+    p.add_argument("--host", default="127.0.0.1", help="bind address; 0.0.0.0 for Docker only")
     p.add_argument("--delay", type=float, default=4.0, help="seconds the mock agent takes")
     p.add_argument("--fail-evaluation", action="store_true")
     p.add_argument("--no-candidate", action="store_true")
     p.add_argument("--not-promoted", action="store_true")
     OPTS = p.parse_args()
-    server = ThreadingHTTPServer(("127.0.0.1", OPTS.port), Handler)
+    server = ThreadingHTTPServer((OPTS.host, OPTS.port), Handler)
     print(f"Turbo dashboard (mock API): http://localhost:{OPTS.port}   (Ctrl+C to stop)")
     try:
         server.serve_forever()

@@ -12,7 +12,7 @@ This document describes how the Turbo application is designed: what the user see
 | **Simple for the user** | One screen, five steps, always visible in a left stepper. |
 | **Long work does not block the page** | The agent takes minutes, so the API answers at once with a job id and the dashboard polls for the result. |
 | **Loosely coupled components** | The dashboard only knows the API. The API only knows the agent's output file. Each part can be tested with a fake of the next one. |
-| **Safe by default** | Upload type and size are validated, jobs run one at a time, and every decision is logged. |
+| **Local-demo safeguards** | Upload type and size are checked, agent jobs run one at a time, and decisions are logged. Serialized model files must only come from trusted sources; promotion is not independently gated on verified metric comparison. |
 
 ## 2. User interface and user flow
 
@@ -34,31 +34,31 @@ The left sidebar is a stepper: **Upload model → Evaluate → Experiment → De
 
 **1. Start**
 
-![Start](images/1_start.png)
+![Start](src/frontend.M4/src/frontend/screenshots/1_start.png)
 
 **2. Upload the model**
 
-![Upload window](images/2_upload.png)
+![Upload window](src/frontend.M4/src/frontend/screenshots/2_upload.png)
 
 **3. Evaluating**
 
-![Evaluating](images/3_evaluating.png)
+![Evaluating](src/frontend.M4/src/frontend/screenshots/3_evaluating.png)
 
 **4. Dashboard and recommendation**
 
-![Dashboard](images/4_dashboard.png)
+![Dashboard](src/frontend.M4/src/frontend/screenshots/4_dashboard.png)
 
 **5. Experiment running**
 
-![Experiment running](images/5_experiment_running.png)
+![Experiment running](src/frontend.M4/src/frontend/screenshots/5_experiment_running.png)
 
 **6. Experiment results and decision**
 
-![Experiment results](images/6_experiment_result.png)
+![Experiment results](src/frontend.M4/src/frontend/screenshots/6_experiment_result.png)
 
 **7. Final result**
 
-![Final result](images/7_final.png)
+![Final result](src/frontend.M4/src/frontend/screenshots/7_final.png)
 
 *The screenshots show the dashboard with an example agent response based on a real run (drift in `month` and `event_name_1`, MAE up 8.75 %). The experiment numbers are illustrative.*
 
@@ -213,46 +213,35 @@ The browser calls these through nginx as `/api/<path>`. The API itself serves th
 | `AGENT_TIMEOUT_SECONDS` | Agent time limit (default 900) |
 | `API_UPSTREAM` (frontend) | Where nginx forwards `/api/` |
 
-Keys are never stored in the repository.
+Secrets should never be committed. For local Compose integration, a private `secrets/turbo.env` file and host Google ADC credentials are currently required.
 
 ## 7. Code organization
+
+The actual Milestone 4 repository separates ingestion, preprocessing, agent, training, API, frontend, and tests. The API and dashboard live under the existing `src/frontend.M4/src/` directory. That historical folder name is retained to avoid breaking Docker build contexts and imports.
 
 ```text
 .
 ├── README.md
-├── docs/
-│   ├── design.md                  # this document
-│   └── images/                    # screenshots used above
+├── design.md
+├── pyproject.toml  uv.lock      # locked shared Python test environment
+├── .github/workflows/ci.yml
 ├── justfile  pytest.ini  .coveragerc  ruff.toml
-├── .github/workflows/ci.yml       # GitHub Actions
-├── tests/                         # shared tests: unit/, integration/, system/
+├── scripts/                    # doctor, smoke test, demo checks
+├── tests/
+│   ├── unit/
+│   └── integration/
 └── src/
-    ├── sales_ingestion/           # Supabase scenarios and utilities
-    ├── data_processor/            # validated features, trainer configuration
-    ├── agentic_model_monitor/     # monitoring agent (+ Cloud Run app.py)
-    ├── training/                  # Cloud Run training job
-    └── frontend/                  # dashboard + API + Docker/Compose
-        ├── index.html             # page markup
-        ├── css/styles.css         # styles
-        ├── js/                    # one file per job (see below)
-        ├── nginx.conf             # serves the page, proxies /api/
-        ├── Dockerfile             # frontend image (nginx)
-        ├── turbo_api.py           # FastAPI bridge
-        ├── Dockerfile.api         # API image (API + agent code)
-        └── docker-compose.yml     # starts both containers
+    ├── sales_ingestion/
+    ├── data_processor/
+    ├── agentic_model_monitor/
+    ├── training/
+    └── frontend.M4/src/
+        ├── api/                 # turbo_api.py and API tests
+        ├── frontend/            # index.html, css/, js/, screenshots/
+        └── docker-compose.integration.yml
 ```
 
-Dashboard code, one file per responsibility:
-
-| File | Responsibility |
-|---|---|
-| `js/config.js` | API address and constants |
-| `js/api.js` | HTTP calls, job polling, the four backend operations |
-| `js/flow.js` | The user flow: evaluate, experiment, approve or reject |
-| `js/render.js` | Draws the results on the page |
-| `js/ui.js` | Stepper, notices, loading state |
-| `js/upload.js` | File selection and validation |
-| `js/helpers.js` | Small shared functions |
+The JavaScript dashboard splits API calls, upload flow, rendering, UI state, and helpers across `src/frontend.M4/src/frontend/js/`. FastAPI endpoint tests are in `src/frontend.M4/src/api/tests/`. Browser tests are under the frontend's Playwright test directory.
 
 ## 8. Error handling
 
@@ -270,6 +259,7 @@ Dashboard code, one file per responsibility:
 - Keys and credentials are read from environment variables or a secrets file outside the repository, never committed.
 - Uploads accept only `.joblib` and `.pkl` and are size-limited.
 - Incident and experiment identifiers are sanitized before they are used in file paths.
+- Server-side approval currently checks model existence, not validated metric improvement. Keep the dashboard local and do not approve unknown artifacts.
 - Every approval or rejection is written to the registry with a timestamp.
 - Tests use fakes and a test bucket, never the shared production bucket.
 
@@ -281,7 +271,7 @@ Dashboard code, one file per responsibility:
 | Integration | API ↔ agent hand-off (subprocess and service), error paths |
 | System | Full API requests and the dashboard in a real browser against a fake API |
 
-The commands and the CI workflow are described in [`tests/README.md`](../tests/README.md).
+The commands and the CI workflow are described in [`tests/README.md`](tests/README.md).
 
 ## 11. Known limitations and future work
 

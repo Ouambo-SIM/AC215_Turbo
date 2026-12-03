@@ -20,7 +20,7 @@ system:
 test:
     PYTHONPATH={{paths}} {{python}} -m pytest -q tests/unit tests/integration src/data_processor/testing
 
-# Coverage scope: real MS4 API + shared monitoring feature processing + evidence.
+# Coverage scope: API, data processor, and agent package (including unexecuted modules).
 # Do not add tests, notebooks or vendor code to the denominator.
 # pytest-cov --cov-fail-under=50 FAILS CI when real aggregate coverage is below 50.
 coverage:

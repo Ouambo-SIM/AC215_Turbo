@@ -41,7 +41,7 @@ The arrows show the intended overall workflow; **not every cross-component hando
 ├── justfile                      # shared developer commands (test, coverage, lint, ci)
 ├── pytest.ini  .coveragerc  ruff.toml
 ├── .github/workflows/ci.yml      # GitHub Actions (Milestone 4 CI)
-├── tests/                        # shared tests: unit/, integration/, system/
+├── tests/                        # shared tests: unit/, integration/
 │   └── README.md                 # testing guide
 └── src/
     ├── sales_ingestion/          # Supabase scenarios and utilities
@@ -99,60 +99,73 @@ docker compose -f src/frontend.M4/src/docker-compose.integration.yml up --build
 
 Open <http://localhost:8080>.
 
-> Never commit keys or service-account files. Use a test bucket instead of the shared one when experimenting.
+> Only upload trusted model files: `.pkl` and `.joblib` are executable deserialization formats. Never commit keys or service-account files. Use a test bucket instead of the shared one when experimenting.
 
-### 2. Run the tests
+### 2. Run Python tests (shared root UV lockfile)
 
-One-time setup (Python 3.13):
-
-```bash
-uv venv --python 3.13 .venv
-source .venv/bin/activate
-uv pip install pytest pytest-cov ruff \
-    pandas numpy pydantic PyYAML scikit-learn \
-    pyarrow supabase python-dotenv fastapi httpx python-multipart
-brew install just        # macOS; see https://github.com/casey/just for other systems
-```
-
-Then, from the repository root:
+Prerequisites: Python 3.13, [uv](https://docs.astral.sh/uv/), and [`just`](https://github.com/casey/just). Run these from the repository root. The committed `uv.lock` is the authoritative shared development/test environment; do **not** manually assemble dependencies with `pip`.
 
 ```bash
-just unit           # tests/unit
-just integration    # tests/integration
-just system         # tests/system
-just test           # everything pytest.ini collects
-just coverage       # tests + coverage report (coverage.xml)
-just ci             # build-check + lint + format-check + coverage (same as GitHub)
+uv sync --locked --python 3.13
+uv run --locked just ci
 ```
 
-The full guide (test types, how to add a test, configuration files, troubleshooting) is in **[tests/README.md](tests/README.md)**.
+To run checks separately:
+
+```bash
+uv run --locked just unit           # tests/unit
+uv run --locked just integration    # tests/integration
+uv run --locked just system         # FastAPI tests in src/frontend.M4/src/api/tests
+uv run --locked just coverage       # expanded API + data processor + agent coverage
+```
+
+`just ci` runs syntax compilation, Ruff lint and the full Python coverage gate. `just format-check` is available separately; it is not part of the current CI recipe. The measured source scope is `src/frontend.M4/src/api`, `src/data_processor` and `src/agentic_model_monitor/agentic_monitoring/agent`. Some agent modules are presently unexecuted by offline tests; a passing aggregate percentage does not prove every agent workflow.
+
+### 3. Run frontend browser tests
+
+```bash
+cd src/frontend.M4/src/frontend
+npm ci
+npx playwright install chromium
+npm test
+```
+
+Playwright uses a **fake API** for UI-flow tests. Its success is not proof that a live agent/training run succeeded.
+
+### 4. Demo/connection verification
+
+With Docker Desktop running and your private `secrets/turbo.env` and Google ADC already configured:
+
+```bash
+python3 scripts/ms4_product_doctor.py
+bash scripts/ms4_demo_check.sh
+```
+
+The demo check starts the Compose services, verifies the API via nginx, and runs a **read-only connectivity smoke test**. It does not upload or approve a model, invoke paid training, or verify cloud IAM permissions. For a genuine agent evaluation, use `scripts/ms4_smoke_test.py` with its explicit model replacement acknowledgement, an approved test model and test storage configuration.
+
+**Startup limitation:** This Compose file is **not yet zero-configuration**. It requires local secrets and host Google ADC, so discuss a TF-approved offline demo or provide a dedicated safe local-only mode if the no-manual-setup requirement is interpreted literally.
+
+The detailed testing guide is [tests/README.md](tests/README.md).
 
 ## Continuous integration
 
-`.github/workflows/ci.yml` runs on every push, pull request and manual trigger:
+`.github/workflows/ci.yml` runs on every push and pull request, with optional manual invocation. It contains three jobs:
 
-1. **Shared backend tests and coverage:** installs Python 3.13, the test dependencies and `just`, runs `just ci`, and uploads `coverage.xml` and `pytest-results.xml` as workflow artifacts.
-2. **Frontend Docker build:** builds the dashboard image to confirm it still builds.
+1. **Python:** installs dependencies from root `uv.lock`, runs `just ci`, enforces at least 50% of the expanded API/backend measurement, and uploads test and coverage reports.
+2. **Playwright:** installs Node dependencies and Chromium, runs the frontend fake-API browser tests, and uploads test artifacts.
+3. **Docker:** builds the integrated FastAPI image and nginx frontend image.
 
-Any failing test fails the workflow.
+All three jobs must pass on the **`milestone4`** branch. Local results previously reported 128 tests and 51.99% broad coverage, but verify the current GitHub run; numbers may change after modifications.
 
 ## Testing and coverage
 
-The project uses three kinds of automated tests:
-
-| Type | Folder | What it checks |
-|---|---|---|
-| **Unit** | `tests/unit/` | Individual functions in isolation (no network, no cloud) |
-| **Integration** | `tests/integration/` | Several components working together, with external services mocked |
-| **System** | `tests/system/` | Application-level behavior: API requests, upload validation, a user flow in the dashboard |
-
-The course requires **at least 50 % backend coverage**. Coverage is reported on every CI run (`just coverage`). <!-- TODO before submission: replace with the real number from the latest passing CI run, e.g. "Latest CI run: NN % (link)". -->
+Unit tests live in `tests/unit/`; integration tests in `tests/integration/`; API system tests in `src/frontend.M4/src/api/tests/`. Browser tests live in the frontend package. There is **no** root `tests/system/` directory. The CI coverage threshold measures a configured API/backend source scope, not every file in the entire repository, and mocks do not demonstrate real cloud behavior.
 
 ## Current status and known limitations
 
 - **Data preparation:** a test run over the M5 sample produced 363 records × 1,672 features with no missing values (see the data processor README).
 - **Training:** Cloud Run training and W&B logging have been demonstrated; screenshots are in the training README.
-- **Monitoring and decisions:** the agent investigates, evaluates candidates and recommends an action; promotion requires human approval through the dashboard.
+- **Monitoring and decisions:** the agent investigates, evaluates candidates and recommends an action; promotion requires an explicit approval request, but the API does not yet independently enforce a verified-metrics policy; use trusted test artifacts only.
 - **Integration boundary:** the data processor writes Parquet features and a trainer configuration, whereas the standalone Cloud Run trainer expects a CSV and a JSON run specification. These handoffs still need aligning for a fully automated pipeline.
 - **Job state:** the API keeps job status in memory, so jobs are lost if the API restarts. Artifacts and decisions are persisted to the artifacts folder / GCS.
 
@@ -164,29 +177,12 @@ Keep API keys, tokens and service-account credentials out of source control. Use
 
 Course AC215 — Team Turbo.
 
-## MS4 CI verification (updated)
+## Credential-free simulated UI demo
 
-The current product implementation is under `src/frontend.M4/src`, **not** the earlier
-`src/frontend` path. The GitHub Actions workflow runs on pushes and pull requests and
-contains three jobs: Python lint/tests with a hard **50% backend coverage gate**,
-Playwright Chromium tests, and Docker builds of the API and dashboard.
+For a containerized UI walkthrough that requires no secrets or Google credentials:
 
-From the repository root, run `just ci` after installing Python test dependencies.
-The same command produces `coverage.xml` and `pytest-results.xml`. A reported
-percentage of at least 50% is required; a workflow that fails that threshold is
-**not** a passing submission. The measured source modules are `turbo_api`,
-`data_processor.monitoring_data`, and `agentic_monitoring.agent.evaluation_evidence`;
-other agent and training modules are not in this specific coverage denominator and
-should have separately measured tests if their scope is required by the TF.
-Run browser tests with `cd src/frontend.M4/src/frontend && npm ci && npx playwright
-install chromium && npm test`.
+```bash
+bash scripts/ms4_mock_demo.sh
+```
 
-The local Docker integration command is
-`docker compose -f src/frontend.M4/src/docker-compose.integration.yml up --build -d`.
-This compose configuration expects a private `secrets/turbo.env` and local Google
-Application Default Credentials; this **does not meet a literal zero-manual-config
-startup expectation** until local-only defaults are supplied or TF-approved.
-No external cloud credentials should ever be added to GitHub Actions for MS4 tests.
-
-**Submission:** the course requests the `milestone4` branch and its full commit SHA,
-not merely the `feature/ms4-product-integration` development branch.
+This starts nginx and the project's **mock API** on <http://127.0.0.1:8081>. It demonstrates UI interactions and simulated results; it does **not** run the real FastAPI service, monitoring agent, Supabase, W&B, or Cloud Run. Use `bash scripts/ms4_demo_check.sh` (with configured private credentials) to check the real nginx-to-FastAPI connection. The mock demo is not evidence of successful real cloud integration.

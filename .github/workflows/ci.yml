@@ -18,22 +18,15 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
-          cache: pip
-          cache-dependency-path: src/frontend.M4/src/api/requirements-test.txt
       - uses: extractions/setup-just@v4
-      - name: Install dependencies
-        run: |
-          python -m pip install --upgrade pip
-          python -m pip install \
-            pytest pytest-cov ruff \
-            pandas numpy scipy scikit-learn pydantic PyYAML pyarrow \
-            supabase python-dotenv fastapi httpx python-multipart \
-            google-auth google-cloud-storage
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+      - name: Install locked backend dependencies
+        run: uv sync --locked --python 3.13
       - name: Run backend checks and enforce coverage
-        run: |
-          python3 -m pip install uv
-          uv sync --locked --python 3.13
-          uv run --locked just ci
+        run: uv run --locked just ci
       - name: Upload backend test and coverage reports
         if: always()
         uses: actions/upload-artifact@v4
