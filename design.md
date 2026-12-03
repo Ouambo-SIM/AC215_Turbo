@@ -217,7 +217,7 @@ Secrets should never be committed. For local Compose integration, a private `sec
 
 ## 7. Code organization
 
-The actual Milestone 4 repository separates ingestion, preprocessing, agent, training, API, frontend, and tests. The API and dashboard live under the existing `src/frontend.M4/src/` directory. That historical folder name is retained to avoid breaking Docker build contexts and imports.
+The repository separates ingestion, preprocessing, agent, training, API, frontend, and tests. The API and dashboard are implemented under `src/frontend.M4/src/`.
 
 ```text
 .

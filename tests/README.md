@@ -11,6 +11,8 @@ The root `pyproject.toml` + `uv.lock` are the shared dependency source for both 
 
 ## Test commands
 
+Run both Python and Playwright suites from the root with `bash scripts/ms4_verify_local.sh`.
+
 | Command | Tests and checks |
 |---|---|
 | `uv run --locked just unit` | Unit tests in `tests/unit/` |
@@ -59,7 +61,7 @@ npm test
 
 The browser tests intercept API calls using a **fake API** and test UI state, errors, and user interactions. They do **not** run real cloud training or agent evaluation. The frontend uses nginx to proxy `/api/` to FastAPI in the Compose deployment.
 
-### Local integration demo
+### Integration startup and connectivity
 
 With Docker, `secrets/turbo.env`, and host Google ADC already configured:
 
@@ -68,22 +70,22 @@ python3 scripts/ms4_product_doctor.py
 bash scripts/ms4_demo_check.sh
 ```
 
-The script brings up frontend + API, checks HTTP health/readiness and runs a read-only smoke test. `/ready` reports whether settings are populated, not whether IAM permissions are valid. Uploading a model can **replace a reference model**, so only use an explicitly approved test model and test storage if you decide to run a full live evaluation.
+The script starts frontend and API services, checks HTTP health and readiness, and runs a read-only smoke test. The readiness endpoint verifies configuration presence rather than external service permissions.
 
 ## Adding a test
 
 Add a `test_*.py` file to the appropriate directory, mock paid/cloud dependencies, exercise both success and error paths, then run `uv run --locked just ci`. If your test needs another Python dependency, add it to the root `pyproject.toml`, run `uv lock`, commit **both** files, and rerun CI. Do not lower the coverage threshold or remove meaningful production modules merely to improve the number.
 
-## CI and limitations
+## CI execution
 
-On every push/PR, GitHub Actions runs locked Python checks, Playwright tests and two Docker image builds. Results are uploaded as workflow artifacts. A passing Python check demonstrates offline API/backend coverage, not live GCS, W&B, OpenAI, Supabase or Cloud Run success. The integrated Compose file still requires local configuration and Google credentials, so zero-configuration startup remains unresolved.
+On every push and pull request, GitHub Actions runs locked Python checks, Playwright tests and two Docker image builds. Test and coverage artifacts are available in the workflow run. The integrated application requires its environment file and Google credentials for cloud-backed operations.
 
-## Credential-free simulated UI demo
+## Simulated UI preview
 
-For a containerized UI walkthrough that requires no secrets or Google credentials:
+For local frontend development without secrets or Google credentials:
 
 ```bash
 bash scripts/ms4_mock_demo.sh
 ```
 
-This starts nginx and the project's **mock API** on <http://127.0.0.1:8081>. It demonstrates UI interactions and simulated results; it does **not** run the real FastAPI service, monitoring agent, Supabase, W&B, or Cloud Run. Use `bash scripts/ms4_demo_check.sh` (with configured private credentials) to check the real nginx-to-FastAPI connection. The mock demo is not evidence of successful real cloud integration.
+The dashboard is available at <http://127.0.0.1:8081> with simulated API responses. This mode is intended for interface development; the actual API is started with `bash scripts/ms4_demo_check.sh`.

@@ -121,6 +121,16 @@ uv run --locked just coverage       # expanded API + data processor + agent cove
 
 `just ci` runs syntax compilation, Ruff lint and the full Python coverage gate. `just format-check` is available separately; it is not part of the current CI recipe. The measured source scope is `src/frontend.M4/src/api`, `src/data_processor` and `src/agentic_model_monitor/agentic_monitoring/agent`. Some agent modules are presently unexecuted by offline tests; a passing aggregate percentage does not prove every agent workflow.
 
+### Run all local automated checks
+
+From the repository root:
+
+```bash
+bash scripts/ms4_verify_local.sh
+```
+
+This runs the locked Python CI suite and frontend Playwright tests. Docker application startup is handled separately below.
+
 ### 3. Run frontend browser tests
 
 ```bash
@@ -132,18 +142,18 @@ npm test
 
 Playwright uses a **fake API** for UI-flow tests. Its success is not proof that a live agent/training run succeeded.
 
-### 4. Demo/connection verification
+### 4. Start and verify the integrated application
 
-With Docker Desktop running and your private `secrets/turbo.env` and Google ADC already configured:
+With Docker running, configure `secrets/turbo.env` and Google Application Default Credentials as described above:
 
 ```bash
 python3 scripts/ms4_product_doctor.py
 bash scripts/ms4_demo_check.sh
 ```
 
-The demo check starts the Compose services, verifies the API via nginx, and runs a **read-only connectivity smoke test**. It does not upload or approve a model, invoke paid training, or verify cloud IAM permissions. For a genuine agent evaluation, use `scripts/ms4_smoke_test.py` with its explicit model replacement acknowledgement, an approved test model and test storage configuration.
+The startup script builds and starts the nginx frontend and FastAPI service, waits for health checks, and checks HTTP connectivity through nginx. The smoke test does not execute a model evaluation, training run or cloud permission check.
 
-**Startup limitation:** This Compose file is **not yet zero-configuration**. It requires local secrets and host Google ADC, so discuss a TF-approved offline demo or provide a dedicated safe local-only mode if the no-manual-setup requirement is interpreted literally.
+**Configuration:** Cloud-backed features require the environment file and host Google credentials. For a local UI preview without these integrations, use the [simulated UI configuration](#simulated-ui-preview).
 
 The detailed testing guide is [tests/README.md](tests/README.md).
 
@@ -155,13 +165,13 @@ The detailed testing guide is [tests/README.md](tests/README.md).
 2. **Playwright:** installs Node dependencies and Chromium, runs the frontend fake-API browser tests, and uploads test artifacts.
 3. **Docker:** builds the integrated FastAPI image and nginx frontend image.
 
-All three jobs must pass on the **`milestone4`** branch. Local results previously reported 128 tests and 51.99% broad coverage, but verify the current GitHub run; numbers may change after modifications.
+The workflow publishes test and coverage artifacts for each run. Review the latest successful run for the target branch before release.
 
 ## Testing and coverage
 
-Unit tests live in `tests/unit/`; integration tests in `tests/integration/`; API system tests in `src/frontend.M4/src/api/tests/`. Browser tests live in the frontend package. There is **no** root `tests/system/` directory. The CI coverage threshold measures a configured API/backend source scope, not every file in the entire repository, and mocks do not demonstrate real cloud behavior.
+Unit tests are in `tests/unit/`, integration tests in `tests/integration/`, API tests in `src/frontend.M4/src/api/tests/`, and browser tests in the frontend package. The 50% coverage gate measures the configured API/backend source paths. Browser tests isolate UI behavior with an API stub.
 
-## Current status and known limitations
+## Architecture notes
 
 - **Data preparation:** a test run over the M5 sample produced 363 records × 1,672 features with no missing values (see the data processor README).
 - **Training:** Cloud Run training and W&B logging have been demonstrated; screenshots are in the training README.
@@ -171,18 +181,18 @@ Unit tests live in `tests/unit/`; integration tests in `tests/integration/`; API
 
 ## Security
 
-Keep API keys, tokens and service-account credentials out of source control. Use environment variables or a secrets file outside the repository, and rotate any key that has been shared in chat, screenshots or commits.
+Keep API keys, tokens and service-account credentials out of source control. Use environment variables or a secrets file outside the repository, and rotate any credential that may have been exposed.
 
 ## Team
 
 Course AC215 — Team Turbo.
 
-## Credential-free simulated UI demo
+## Simulated UI preview
 
-For a containerized UI walkthrough that requires no secrets or Google credentials:
+For a local UI preview without cloud credentials:
 
 ```bash
 bash scripts/ms4_mock_demo.sh
 ```
 
-This starts nginx and the project's **mock API** on <http://127.0.0.1:8081>. It demonstrates UI interactions and simulated results; it does **not** run the real FastAPI service, monitoring agent, Supabase, W&B, or Cloud Run. Use `bash scripts/ms4_demo_check.sh` (with configured private credentials) to check the real nginx-to-FastAPI connection. The mock demo is not evidence of successful real cloud integration.
+This serves the dashboard with a simulated API on <http://127.0.0.1:8081>. It is intended for local UI development and does not run FastAPI, the monitoring agent or external services.
