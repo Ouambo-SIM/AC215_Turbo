@@ -31,7 +31,7 @@ jobs:
             google-auth google-cloud-storage
       - name: Run backend checks and enforce coverage
         run: |
-          python3 -m pip install xgboost
+          python3 -m pip install xgboost ipython
           just ci
       - name: Upload backend test and coverage reports
         if: always()
