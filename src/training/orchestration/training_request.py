@@ -14,9 +14,8 @@ def execute_training_job(config_uri: str) -> dict:
     This function submits the job but does not wait for
     model training to finish.
     """
-                                                ##########remind yoseph and carlita to set these environment variables
-                                                #    when running the training tool , and the agent's service account will need the 
-                                                #          following permission set in the job on my account :  roles/run.jobsExecutorWithOverrides
+    # Configure the required environment variables and grant the agent service account
+    # roles/run.jobsExecutorWithOverrides on the Cloud Run job.
     project_id = "ac215-507918"
     region = "us-central1"
     job_name = "forecasting-training-job"

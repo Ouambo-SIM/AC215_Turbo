@@ -1,33 +1,32 @@
-# Milestone 4 — Automated testing
+# Automated testing
 
-Run everything from the **repository root**, using Python 3.13, [uv](https://docs.astral.sh/uv/) and [`just`](https://github.com/casey/just).
+All commands below run from the repository root unless otherwise noted. Python tests use Python 3.13 and the committed root `uv.lock`.
+
+## Full local suite
+
+```bash
+bash scripts/ms4_verify_local.sh
+```
+
+The script installs locked dependencies, runs compilation, Ruff, Python tests with coverage, and the Chromium Playwright tests. It does not call external cloud services.
+
+## Python tests
 
 ```bash
 uv sync --locked --python 3.13
 uv run --locked just ci
 ```
 
-The root `pyproject.toml` + `uv.lock` are the shared dependency source for both local Python checks and GitHub Actions. Service-specific lockfiles remain relevant to their respective deployment images. Avoid manual `pip install` commands for the shared suite.
-
-## Test commands
-
-Run both Python and Playwright suites from the root with `bash scripts/ms4_verify_local.sh`.
-
-| Command | Tests and checks |
+| Command | Scope |
 |---|---|
-| `uv run --locked just unit` | Unit tests in `tests/unit/` |
-| `uv run --locked just integration` | Tests in `tests/integration/` |
-| `uv run --locked just system` | FastAPI system tests in `src/frontend.M4/src/api/tests/` |
-| `uv run --locked just test` | Shared unit, integration, data-processor tests; excludes API suite |
-| `uv run --locked just coverage` | Shared tests + API system tests with backend/API coverage and 50% minimum |
-| `uv run --locked just ci` | Compile, Ruff lint, and coverage gate |
-| `uv run --locked just format-check` | Ruff format inspection (separate from CI) |
+| `uv run --locked just unit` | `tests/unit/` |
+| `uv run --locked just integration` | `tests/integration/` |
+| `uv run --locked just system` | `src/frontend.M4/src/api/tests/` |
+| `uv run --locked just coverage` | Python tests plus aggregate backend coverage |
+| `uv run --locked just lint` | Ruff code-quality checks |
+| `uv run --locked just format-check` | Ruff formatting inspection (not currently part of `just ci`) |
 
-API and data-processor test files also live alongside their respective code. `pytest.ini` controls the default test discovery settings.
-
-### Coverage: exactly what is measured
-
-The `just coverage` / `just ci` commands measure the source under:
+`just ci` combines compile checks, lint and the full coverage run, including tests under `src/data_processor/testing/` and `src/frontend.M4/src/api/tests/`. The 50% threshold applies to measured files under:
 
 ```text
 src/frontend.M4/src/api/
@@ -35,7 +34,9 @@ src/data_processor/
 src/agentic_model_monitor/agentic_monitoring/agent/
 ```
 
-Reports are `coverage.xml` and `pytest-results.xml`, and the gate fails if aggregate coverage falls below **50%**. Some agent/training modules have 0% execution in the current offline suite. The aggregate passing threshold is not evidence that every cloud workflow is exercised. For an HTML diagnostic report:
+JUnit and coverage XML reports are saved as `pytest-results.xml` and `coverage.xml`; the files are generated locally and are not committed. A passing aggregate score does not mean every agent module or cloud workflow is exercised.
+
+To inspect uncovered lines with HTML reporting:
 
 ```bash
 PYTHONPATH=src:src/agentic_model_monitor:src/frontend.M4/src/api \
@@ -44,13 +45,11 @@ uv run --locked python -m pytest -q \
   --cov=src/frontend.M4/src/api \
   --cov=src/data_processor \
   --cov=src/agentic_model_monitor/agentic_monitoring/agent \
-  --cov-config=.coveragerc \
-  --cov-report=html:htmlcov-all \
-  --cov-report=term-missing \
-  --cov-fail-under=50
+  --cov-config=.coveragerc --cov-report=html:htmlcov-all \
+  --cov-report=term-missing --cov-fail-under=50
 ```
 
-### Frontend browser tests
+## Browser tests
 
 ```bash
 cd src/frontend.M4/src/frontend
@@ -59,33 +58,14 @@ npx playwright install chromium
 npm test
 ```
 
-The browser tests intercept API calls using a **fake API** and test UI state, errors, and user interactions. They do **not** run real cloud training or agent evaluation. The frontend uses nginx to proxy `/api/` to FastAPI in the Compose deployment.
+The browser tests use a stubbed API to exercise loading states, user flows and errors. They do not verify real model training.
 
-### Integration startup and connectivity
+## Container integration
 
-With Docker, `secrets/turbo.env`, and host Google ADC already configured:
+With Docker Desktop running, `secrets/turbo.env` configured, and Google ADC credentials present:
 
 ```bash
-python3 scripts/ms4_product_doctor.py
 bash scripts/ms4_demo_check.sh
 ```
 
-The script starts frontend and API services, checks HTTP health and readiness, and runs a read-only smoke test. The readiness endpoint verifies configuration presence rather than external service permissions.
-
-## Adding a test
-
-Add a `test_*.py` file to the appropriate directory, mock paid/cloud dependencies, exercise both success and error paths, then run `uv run --locked just ci`. If your test needs another Python dependency, add it to the root `pyproject.toml`, run `uv lock`, commit **both** files, and rerun CI. Do not lower the coverage threshold or remove meaningful production modules merely to improve the number.
-
-## CI execution
-
-On every push and pull request, GitHub Actions runs locked Python checks, Playwright tests and two Docker image builds. Test and coverage artifacts are available in the workflow run. The integrated application requires its environment file and Google credentials for cloud-backed operations.
-
-## Simulated UI preview
-
-For local frontend development without secrets or Google credentials:
-
-```bash
-bash scripts/ms4_mock_demo.sh
-```
-
-The dashboard is available at <http://127.0.0.1:8081> with simulated API responses. This mode is intended for interface development; the actual API is started with `bash scripts/ms4_demo_check.sh`.
+This starts the real frontend/API and checks read-only HTTP health through nginx. Remote model processing and service permissions are beyond that check. CI runs Python tests, Playwright and Docker image builds on each push or pull request.

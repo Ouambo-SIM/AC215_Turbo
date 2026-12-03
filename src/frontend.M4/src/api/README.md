@@ -1,19 +1,17 @@
-# Turbo API
+# Turbo FastAPI service
 
-FastAPI service that connects the dashboard (`src/frontend/`) to the monitoring agent. It runs in its own container, separate from the frontend.
-
-Each button in the dashboard calls this API, and the API runs `python -m agentic_monitoring.main` (no parameters) and returns the agent's `AgentResponse`. Endpoints, storage and configuration are described in [`src/frontend/README.md`](../frontend/README.md).
+`turbo_api.py` connects the nginx dashboard to the monitoring agent. It accepts model uploads, starts asynchronous evaluation and experiment requests, exposes job status and records explicit human decisions.
 
 | File | Purpose |
 |---|---|
-| `turbo_api.py` | The API (FastAPI) |
-| `Dockerfile` | The API image: Python 3.12 + the agent's locked dependencies + the API |
+| `turbo_api.py` | FastAPI routes, agent invocation and artifact handling |
+| `Dockerfile.integrated` | Integrated image containing the API and monitoring agent |
+| `tests/` | API route and error-path tests |
 
-Build (from `src/`, because the image also copies the agent's code):
+Run from the **repository root**:
 
 ```bash
-cd src
-docker build -f api/Dockerfile -t turbo-api .
+docker compose -f src/frontend.M4/src/docker-compose.integration.yml up -d --build --wait
 ```
 
-Run both containers together: `cd src && docker compose up --build`.
+The dashboard is available at <http://127.0.0.1:8080>; nginx proxies `/api/*` to this service. See the root [README](../../../../README.md) for configuration, tests and operational notes, and [design.md](../../../../design.md) for the API contract.

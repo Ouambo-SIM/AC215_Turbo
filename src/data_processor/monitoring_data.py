@@ -88,7 +88,7 @@ def flatten_monitoring_records(records, lag_periods=56, include_all_lags=False):
 
     df = pd.DataFrame(rows)
 
-    # Yoseph's drift analysis uses chronological records.
+    # Drift analysis requires chronological records.
     if "created_at" not in df.columns:
         raise ValueError("Missing created_at column")
 
@@ -131,7 +131,7 @@ def flatten_monitoring_records(records, lag_periods=56, include_all_lags=False):
         kind="stable",
     ).reset_index(drop=True)
 
-    # Give Yoseph consistent column ordering.
+    # Maintain consistent column ordering.
     regular_columns = [
         column
         for column in df.columns
@@ -195,7 +195,7 @@ def get_supabase_data(
     date=None,
     include_all_lags=False,
 ):
-    """Fetch sales records and return Yoseph's monitoring DataFrame.
+    """Fetch sales records and return the monitoring DataFrame.
 
     Keeps the original function signature.
     The date argument is retained but does not apply a filter.

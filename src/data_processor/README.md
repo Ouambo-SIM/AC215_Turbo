@@ -5,13 +5,13 @@
 The Data Processor prepares Supabase sales records for the
 model-monitoring and training components.
 
-For Milestone 4, we integrated directly with Yoseph's
-monitoring agent without changing its agent logic.
+The Milestone 4 monitoring integration connects directly to the existing
+agent interface without modifying its investigation logic.
 
 We currently support two separate workflows:
 
 1. Monitoring integration: a lightweight 56-period lag
-   DataFrame used by Yoseph's monitoring tools.
+   DataFrame used by the monitoring tools.
 2. Configurable preprocessing: our existing YAML-driven
    128-lag M5 pipeline with DVC, Parquet and trainer JSON.
 
@@ -39,7 +39,7 @@ One pandas DataFrame
 agentic_monitoring/agent/tools/raw_data.py
     |
     v
-Yoseph's existing MonitoringContext
+The existing MonitoringContext
     |
     v
 Data profiling / drift detection / agent investigation
@@ -179,9 +179,9 @@ Run from the repository root with credentials loaded:
     print("PASS: Supabase -> Data Processor -> monitoring loader")
     PY
 
-### Compatibility with Yoseph
+### Monitoring agent compatibility
 
-Yoseph's existing agent still calls:
+The monitoring agent calls:
 
     data = get_supabase_data(SUPABASE_URL, SUPABASE_KEY)
 
@@ -272,7 +272,7 @@ a Parquet dataset and trainer preprocessing JSON.
 
 These are intended for downstream model training.
 
-Franck's current standalone trainer still has a
+The standalone trainer currently has a
 different dataset/configuration interface, so an
 additional integration step is required.
 
@@ -281,16 +281,16 @@ actual model predictions or target labels.
 
 ## What Remains
 
-- Verify Yoseph's actual drift tool on the shared DataFrame.
+- Exercise the registered drift tool on the shared DataFrame.
 - Verify Docker builds include data_processor/monitoring_data.py.
-- Ensure teammates use the correct PYTHONPATH and dependencies.
+- Validate the Python import path and locked dependencies in CI.
 - Align model predictions with actual targets for degradation checks.
-- Align processed dataset/configuration formats with Franck's trainer.
+- Align processed dataset/configuration formats with the standalone trainer.
 
 ## Summary
 
 Milestone 4 adds a shared, tested Data Processor
-integration for Yoseph's monitoring agent.
+integration for the monitoring agent.
 
 The agent's existing logic remains unchanged, while
 Supabase retrieval, 56-lag flattening, validation and

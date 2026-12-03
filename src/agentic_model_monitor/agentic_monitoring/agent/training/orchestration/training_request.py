@@ -11,7 +11,7 @@ def execute_training_job(config_uri: str) -> dict:
     model training to finish.
     """
 
-    # Reminder: Yoseph and Carlita must configure the required
+    # Required: configure the
     # environment variables and grant the agent service account
     # roles/run.jobsExecutorWithOverrides on the training job.
 
