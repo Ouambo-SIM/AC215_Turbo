@@ -14,4 +14,16 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setattr(turbo_api, "REGISTRY_PATH", artifacts / "registry.json")
     monkeypatch.setattr(turbo_api, "GS_BUCKET", "")      # "" = local only, never touch GCS
     turbo_api.JOBS.clear()
+
+    # Unit tests must never upload models to real Google Cloud Storage.
+    # Production code remains unchanged.
+    def fake_upload_reference_model(data):
+        return "gs://test-bucket/reference-model/model.joblib"
+
+    monkeypatch.setattr(
+        turbo_api,
+        "_upload_reference_model",
+        fake_upload_reference_model,
+    )
+
     return TestClient(turbo_api.app)
