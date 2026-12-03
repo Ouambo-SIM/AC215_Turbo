@@ -112,13 +112,34 @@ _gcs_lock = threading.Lock()
 
 
 def _bucket():
-    """The team bucket, or None when GS_BUCKET is not set (local-only mode)."""
+    """Use the artifacts service account for GCS application artifacts."""
     global _gcs_client
     if not GS_BUCKET:
         return None
     if _gcs_client is None:
-        from google.cloud import storage  # imported only when the bucket is used
-        _gcs_client = storage.Client()
+        import google.auth
+        from google.auth import impersonated_credentials
+        from google.cloud import storage
+
+        scopes = ["https://www.googleapis.com/auth/cloud-platform"]
+        source, _ = google.auth.default(scopes=scopes)
+        target = os.getenv("ARTIFACTS_SERVICE_ACCOUNT", "").strip()
+
+        if target and os.getenv("TURBO_USE_ADC_DIRECT", "0") != "1":
+            credentials = impersonated_credentials.Credentials(
+                source_credentials=source,
+                target_principal=target,
+                target_scopes=scopes,
+            )
+        else:
+            credentials = source
+
+        _gcs_client = storage.Client(
+            project=os.getenv("ARTIFACTS_PROJECT")
+                or os.getenv("GOOGLE_CLOUD_PROJECT")
+                or None,
+            credentials=credentials,
+        )
     return _gcs_client.bucket(GS_BUCKET)
 
 

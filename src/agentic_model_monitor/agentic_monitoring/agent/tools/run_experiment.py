@@ -335,6 +335,45 @@ async def debug_invoke(ctx, raw_arguments):
                 flush=True
             )
 
+
+    # TURBO_TRAINING_DEFAULTS_FIX
+    # Fill missing training contract fields before validation.
+    # Never silently substitute Lasso parameters for another model.
+    if isinstance(parsed.get("spec"), dict):
+        proposal = parsed["spec"]
+        family = proposal.get("model_family", "lasso")
+
+        if family == "lasso":
+            training = proposal.get("training_config") or {}
+
+            if not isinstance(training, dict):
+                raise ValueError("training_config must be an object")
+
+            if training.get("model_name", "lasso") != "lasso":
+                raise ValueError("Conflicting experiment model and training model")
+
+            defaults = {'target_column': 'sales_quantity', 'preprocessor_config': {'lags': [2], 'cat_ftrs': ['event_name_1', 'event_type_1', 'event_name_2', 'event_type_2'], 'ordinal_ftrs': [], 'ordinal_cats': ['day_of_month', 'created_at'], 'target_ftr_tolag': [], 'month_ftrs': ['month'], 'wday_ftrs': ['wday']}, 'model_name': 'lasso', 'model_params': {'fit_intercept': True, 'random_state': 90}, 'param_grid': {'model__alpha': [0.001, 0.01, 0.1, 1, 10, 100, 1000], 'model__max_iter': [10000]}, 'cv_splits': 4, 'output_prefix': 'training-runs', 'wandb_project': 'forecasting-monitoring'}
+            completed = dict(defaults)
+            completed.update(training)
+
+            for field in ("preprocessor_config", "model_params", "param_grid"):
+                if isinstance(training.get(field), dict):
+                    completed[field] = {
+                        **defaults.get(field, {}),
+                        **training[field],
+                    }
+
+            proposal["training_config"] = completed
+
+            print(
+                "Completed Lasso training configuration from validated defaults",
+                flush=True,
+            )
+        elif not proposal.get("training_config"):
+            raise ValueError(
+                "Non-Lasso experiments require an explicit training_config"
+            )
+
     # Validate the experiment specification
     try:
         spec = ExperimentSpec.model_validate(parsed["spec"])

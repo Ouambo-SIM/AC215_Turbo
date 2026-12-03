@@ -19,7 +19,7 @@ def main(run_mode: str | None = None, source_incident_id: str | None = None):
     if run_mode not in ("evaluation", "experiment"):
         raise ValueError("Unknown monitoring run_mode")
     source_incident_id = source_incident_id or os.getenv("TURBO_SOURCE_INCIDENT_ID")
-    agent = MonitoringAgent(tools=MONITORING_TOOLS, model=os.getenv("MONITORING_MODEL", "gpt-4.1-mini"), max_tool_rounds=10)
+    agent = MonitoringAgent(tools=MONITORING_TOOLS, model=os.getenv("MONITORING_MODEL", "gpt-4.1-mini"), max_tool_rounds=int(os.getenv("MONITORING_MAX_TOOL_ROUNDS", "10")))
     incident_id = datetime.now().strftime("%Y%m%d%H%M%S%f")
     decision = agent.investigate(
         incident_id=incident_id,

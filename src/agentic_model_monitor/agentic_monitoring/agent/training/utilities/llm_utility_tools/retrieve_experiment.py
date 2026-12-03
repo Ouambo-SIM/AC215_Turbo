@@ -24,7 +24,7 @@ def get_experiment_results(experiment_id: str) -> tuple[dict, pd.DataFrame]:
 
     # 1. Connect to W&B
     api = wandb.Api()   ##### will need to use my wandb api key by puting in Google Cloud Secret Manager
-    WANDB_PROJECT = "forecasting-monitoring"
+    WANDB_PROJECT = os.getenv("WANDB_PROJECT", "forecasting-monitoring")
 
 
     # 2. Retrieve experiment using its run ID
@@ -99,9 +99,10 @@ def load_experiment_model(experiment_id: str):
     """
 
     # 1. Retrieve the experiment from W&B
-    WANDB_PROJECT = "forecasting-monitoring"
+    WANDB_PROJECT = os.getenv("WANDB_PROJECT", "forecasting-monitoring")
     api = wandb.Api()
-    run = api.run(f"{WANDB_PROJECT}/{experiment_id}")
+    WANDB_ENTITY = os.environ["WANDB_ENTITY"]
+    run = api.run(f"{WANDB_ENTITY}/{WANDB_PROJECT}/{experiment_id}")
 
     # 2. Retrieve the model's GCS URI
     model_uri = run.summary.get("model_gcs_uri")
