@@ -26,9 +26,9 @@ test:
 coverage:
     PYTHONPATH={{paths}} {{python}} -m pytest -q \
         tests/unit tests/integration src/data_processor/testing src/frontend.M4/src/api/tests \
-        --cov=turbo_api \
-        --cov=data_processor.monitoring_data \
-        --cov=agentic_monitoring.agent.evaluation_evidence \
+        --cov=src/frontend.M4/src/api \
+        --cov=src/data_processor \
+        --cov=src/agentic_model_monitor/agentic_monitoring/agent \
         --cov-config=.coveragerc \
         --cov-report=term-missing \
         --cov-report=xml:coverage.xml \
