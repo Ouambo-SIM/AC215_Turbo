@@ -1,3 +1,4 @@
+import sys
 from ..schemas.monitoring_context_spec import MonitoringContext
 from .raw_data import get_supabase_data
 from agents import function_tool,RunContextWrapper
@@ -155,7 +156,6 @@ def _evaluate_experiment_impl(
         raise
 
 
-import sys
 if main := __name__ == "__main__":
     if len(sys.argv) > 1:
         debug = sys.argv[1]
@@ -170,7 +170,7 @@ if main := __name__ == "__main__":
             ctx = RunContextWrapper(MonitoringContext(data=data, incident="202611110033",
                                             memory= None))
             print(f"Evaluating experiment: {experiment_id}")
-            results = evaluate_experiment(ctx, experiment_id)
+            results = _evaluate_experiment_impl(ctx, experiment_id)
             print(results)
     else:
         print("Please run it in debug mode with 'debug' argument to evaluate a specific experiment.")

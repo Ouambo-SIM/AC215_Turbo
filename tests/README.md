@@ -69,3 +69,49 @@ bash scripts/ms4_demo_check.sh
 ```
 
 This starts the real frontend/API and checks read-only HTTP health through nginx. Remote model processing and service permissions are beyond that check. CI runs Python tests, Playwright and Docker image builds on each push or pull request.
+
+## Final Milestone 4 Verification Results
+
+The backend CI verification suite was successfully executed
+locally using Python 3.13.7.
+
+| Verification | Result |
+|---|---|
+| Automated backend tests | 130 passed |
+| Aggregate backend code coverage | 52.02% |
+| Minimum required coverage | 50% |
+| Ruff linting | All checks passed |
+| Python compilation | Passed |
+| Coverage XML report | Generated |
+| JUnit XML report | Generated |
+| Integrated Docker image builds | Passed |
+| Frontend container health | Passed |
+| API container health | Passed |
+| nginx-to-FastAPI connectivity | Passed |
+| Configuration readiness | Passed |
+
+### Code Quality and Continuous Integration
+
+Ruff linting covers the application source code and automated
+tests, including:
+
+- FastAPI backend
+- Data processor
+- Monitoring agent
+- Unit and integration tests
+- API tests
+
+The GitHub Actions workflow executes these checks through the
+existing `just ci` recipe and enforces a minimum aggregate
+backend code coverage of 50%.
+
+The httpx2 development dependency addresses the Starlette
+TestClient deprecation warning.
+
+### Testing Limitations
+
+The automated offline test suite does not fully exercise
+cloud-dependent agent operations. The Docker smoke test
+verifies container health, API connectivity, and configuration
+readiness, but does not independently verify remote cloud
+permissions or execute paid training and LLM operations.

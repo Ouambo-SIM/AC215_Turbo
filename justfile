@@ -36,7 +36,7 @@ coverage:
         --junitxml=pytest-results.xml
 
 lint:
-    ruff check --config ruff.toml tests src/frontend.M4/src/api/tests
+    ruff check --config ruff.toml tests src/frontend.M4/src/api src/data_processor src/agentic_model_monitor/agentic_monitoring/agent
 
 format-check:
     ruff format --check --config ruff.toml tests src/frontend.M4/src/api/tests

@@ -115,3 +115,49 @@ See [design.md](design.md) for request/response shapes and diagrams.
 ## Component documentation
 
 [Monitoring agent](src/agentic_model_monitor/README.md) · [Data processor](src/data_processor/README.md) · [Training](src/training/README.md) · [Ingestion](src/sales_ingestion/README.md) · [Frontend](src/frontend.M4/src/frontend/README.md)
+
+## Milestone 4 Verification Results
+
+| Verification | Result |
+|---|---|
+| Automated backend tests | 130 passed |
+| Aggregate backend coverage | 52.02% |
+| Minimum required coverage | 50% |
+| Ruff lint violations | 0 |
+| Test warnings | 0 |
+| Python compilation | Passed |
+| Coverage and JUnit XML reports | Generated |
+| Integrated Docker builds | Passed |
+| Frontend and API container health | Passed |
+| nginx-to-FastAPI connectivity | Passed |
+| Configuration readiness | Passed |
+
+Ruff linting covers the API implementation, data processor,
+monitoring agent, and automated tests.
+
+GitHub Actions executes the backend verification through
+the existing just ci recipe and enforces 50% minimum coverage.
+
+The httpx2 development dependency resolves the Starlette
+TestClient deprecation warning.
+
+### Reproducing the Results
+
+Run the following commands from the repository root:
+
+    uv sync --locked --python 3.13
+    uv run --locked just ci
+
+To verify the integrated Docker application:
+
+    bash scripts/ms4_demo_check.sh
+
+The frontend is available at http://127.0.0.1:8080.
+
+### Testing Limitations
+
+Cloud-dependent agent operations are not fully exercised
+by the automated offline tests. Docker smoke testing verifies
+container health, API connectivity, and configuration readiness,
+but does not independently verify remote IAM permissions
+or execute paid cloud training and LLM operations.

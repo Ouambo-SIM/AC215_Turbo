@@ -1,3 +1,4 @@
+import sys
 from uuid import uuid4
 from ..schemas.memory_spec import IncidentMemory
 from .save_memory import save_memory
@@ -228,7 +229,6 @@ def run_experiment(
 
 
 
-import sys
 if main := __name__ == "__main__":
     if len(sys.argv) > 1:
         debug = sys.argv[1]

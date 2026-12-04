@@ -494,7 +494,7 @@ class TrainingConfig(BaseModel):
 #             raise ValueError("preprocessor_config cannot be empty")
 
 #         return self
-from ...schemas.training_config import TrainingJobConfig
+from ...schemas.training_config import TrainingJobConfig  # noqa: E402
 
 def build_model(config: TrainingConfig):
 

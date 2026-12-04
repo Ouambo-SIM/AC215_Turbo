@@ -7,9 +7,11 @@ from typing import Optional
 import pandas as pd
 from google.cloud import storage
 
-logger = logging.getLogger(__name__)
+
 import os
-from .impersonation import impersonate 
+from .impersonation import impersonate
+
+logger = logging.getLogger(__name__)
 
 class GSBucketSync:
     """Synchronous Google Cloud Storage operations.
