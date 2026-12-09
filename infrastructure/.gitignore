@@ -1,0 +1,7 @@
+*.pyc
+venv/
+
+# Local infrastructure environment
+.venv/
+__pycache__/
+Pulumi.*.yaml

@@ -1,0 +1,13 @@
+[project]
+name = "turbo-infrastructure"
+version = "0.1.0"
+description = "Portable GCP infrastructure for Turbo"
+requires-python = ">=3.13,<3.14"
+
+dependencies = [
+    "pulumi>=3.0.0,<4.0.0",
+    "pulumi-gcp",
+]
+
+[tool.uv]
+package = false
