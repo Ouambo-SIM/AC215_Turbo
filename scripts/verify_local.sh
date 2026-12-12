@@ -9,7 +9,7 @@ command -v npm >/dev/null || { echo "npm is required" >&2; exit 2; }
 uv sync --locked --python 3.13
 uv run --locked just ci
 (
-  cd src/frontend.M4/src/frontend
+  cd src/app/frontend
   npm ci
   npx playwright install chromium
   npm test

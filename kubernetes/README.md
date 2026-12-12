@@ -72,7 +72,7 @@ From the repository root:
 docker build \
   --platform linux/amd64 \
   -t turbo-backend:v1 \
-  -f src/frontend.M4/src/api/Dockerfile.integrated \
+  -f src/app/api/Dockerfile.integrated \
   src
 ```
 
@@ -82,7 +82,7 @@ Build the frontend:
 docker build \
   --platform linux/amd64 \
   -t turbo-frontend:v1 \
-  src/frontend.M4/src/frontend
+  src/app/frontend
 ```
 
 The backend build context includes the integrated FastAPI application and agentic monitoring system.

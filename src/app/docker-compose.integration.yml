@@ -1,11 +1,11 @@
-name: turbo-ms4
+name: turbo
 services:
   turbo-api:
     build:
-      context: ../..
-      dockerfile: frontend.M4/src/api/Dockerfile.integrated
+      context: ..
+      dockerfile: app/api/Dockerfile.integrated
     env_file:
-      - ../../../secrets/turbo.env
+      - ../../secrets/turbo.env
     environment:
       AGENT_URL: ""
       ARTIFACTS_DIR: /app/artifacts

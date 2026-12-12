@@ -44,7 +44,7 @@ compose = read_json(
     [
         "docker", "compose",
         "-f",
-        "src/frontend.M4/src/docker-compose.integration.yml",
+        "src/app/docker-compose.integration.yml",
         "config", "--format", "json",
     ],
     ROOT,

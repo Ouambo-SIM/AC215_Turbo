@@ -12,7 +12,7 @@ uv run --locked just ci
 For data-processor tests alone:
 
 ```bash
-PYTHONPATH=src:src/agentic_model_monitor:src/frontend.M4/src/api \
+PYTHONPATH=src:src/agentic_model_monitor:src/app/api \
 uv run --locked python -m pytest -q src/data_processor/testing
 ```
 

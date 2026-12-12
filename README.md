@@ -21,7 +21,7 @@ flowchart LR
 | Data processor | `src/data_processor/` | Validation, feature preparation and monitoring inputs |
 | Monitoring agent | `src/agentic_model_monitor/` | Drift investigation, experiment orchestration and recommendations |
 | Training | `src/training/` | Standalone Cloud Run training workflow and W&B logging |
-| Application | `src/frontend.M4/src/api/` and `src/frontend.M4/src/frontend/` | FastAPI backend, dashboard, nginx reverse proxy |
+| Application | `src/app/api/` and `src/app/frontend/` | FastAPI backend, dashboard, nginx reverse proxy |
 
 The monitoring and standalone-training integrations have distinct data contracts; the entire pipeline is not a single automated transaction. See [application design](design.md) for the data flow, sequence diagram, UI screens and API contract.
 
@@ -38,7 +38,7 @@ gcloud auth application-default login
 From the **repository root**, start the actual nginx frontend and FastAPI application:
 
 ```bash
-docker compose -f src/frontend.M4/src/docker-compose.integration.yml up -d --build --wait
+docker compose -f src/app/docker-compose.integration.yml up -d --build --wait
 ```
 
 Open <http://127.0.0.1:8080>. API health is exposed through nginx at <http://127.0.0.1:8080/api/health>.
@@ -46,9 +46,9 @@ Open <http://127.0.0.1:8080>. API health is exposed through nginx at <http://127
 To inspect and stop services:
 
 ```bash
-docker compose -f src/frontend.M4/src/docker-compose.integration.yml ps
-docker compose -f src/frontend.M4/src/docker-compose.integration.yml logs --tail=80 turbo-api
-docker compose -f src/frontend.M4/src/docker-compose.integration.yml down
+docker compose -f src/app/docker-compose.integration.yml ps
+docker compose -f src/app/docker-compose.integration.yml logs --tail=80 turbo-api
+docker compose -f src/app/docker-compose.integration.yml down
 ```
 
 `secrets/turbo.env` is private and git-ignored. The public [environment template](secrets/turbo.env.example) documents supported options without containing real project identifiers. Only upload trusted model artifacts (`.pkl` / `.joblib`); deserializing untrusted Python models is unsafe. The local app is not configured for untrusted public access.
@@ -60,7 +60,7 @@ docker compose -f src/frontend.M4/src/docker-compose.integration.yml down
 Run **all automated local checks** (Python tests, coverage, lint and Playwright) from the repository root:
 
 ```bash
-bash scripts/ms4_verify_local.sh
+bash scripts/verify_local.sh
 ```
 
 For the backend checks only:
@@ -75,13 +75,13 @@ The root `pyproject.toml` and `uv.lock` define the shared development/test envir
 For a **read-only check of the integrated application** (starts the real Compose services, then checks health and connectivity):
 
 ```bash
-bash scripts/ms4_demo_check.sh
+bash scripts/demo_check.sh
 ```
 
 For a **simulated frontend development environment** without cloud credentials:
 
 ```bash
-bash scripts/ms4_mock_demo.sh
+bash scripts/mock_demo.sh
 ```
 
 This serves a mock API on <http://127.0.0.1:8081> and does not execute live model processing. Detailed testing commands and coverage scope are in [tests/README.md](tests/README.md).
@@ -114,7 +114,7 @@ See [design.md](design.md) for request/response shapes and diagrams.
 
 ## Component documentation
 
-[Monitoring agent](src/agentic_model_monitor/README.md) · [Data processor](src/data_processor/README.md) · [Training](src/training/README.md) · [Ingestion](src/sales_ingestion/README.md) · [Frontend](src/frontend.M4/src/frontend/README.md)
+[Monitoring agent](src/agentic_model_monitor/README.md) · [Data processor](src/data_processor/README.md) · [Training](src/training/README.md) · [Ingestion](src/sales_ingestion/README.md) · [Frontend](src/app/frontend/README.md)
 
 ## Milestone 4 Verification Results
 
@@ -150,7 +150,7 @@ Run the following commands from the repository root:
 
 To verify the integrated Docker application:
 
-    bash scripts/ms4_demo_check.sh
+    bash scripts/demo_check.sh
 
 The frontend is available at http://127.0.0.1:8080.
 

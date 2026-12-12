@@ -33,7 +33,7 @@ def main():
             configured=bool(v) and 'REPLACE_' not in v and 'YOUR-' not in v
             print(f'  {k}:', 'configured' if configured else 'missing / placeholder')
             if not configured:problems.append(f'Set {k} in secrets/turbo.env')
-    compose=ROOT/'src/frontend.M4/src/docker-compose.integration.yml'
+    compose=ROOT/'src/app/docker-compose.integration.yml'
     print('Compose integration file:', 'present' if compose.is_file() else 'missing')
     if not compose.is_file():problems.append('Install the integration patch first')
     if problems:

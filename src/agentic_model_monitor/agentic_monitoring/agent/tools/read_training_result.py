@@ -9,11 +9,12 @@ from ..schemas.training_result_spec import TrainingResult
 from .utilities import GSBucketSync
 
 
-gcs = GSBucketSync(
-        bucket_name=os.environ["GCS_BUCKET_NAME"],
-        project_ID="apcpmp215"
-            # ,secret_path='secrets',
-            # key_file_name=os.environ.get("KEY_FILE_NAME")
+def _get_gcs_client():
+    """Initialize GCS only when an artifact is requested."""
+    bucket_name = os.environ["GCS_BUCKET_NAME"]
+    return GSBucketSync(
+        bucket_name=bucket_name,
+        project_ID="apcpmp215",
     )
 
 
@@ -30,9 +31,10 @@ def load_experiment_results(
         "training_result.joblib"
     )
 
-    print(f"Loading experiment results from: gs://{gcs.bucket_name}/{bucket_path}")
+    print(f"Loading experiment results from: {bucket_path}")
 
     try:
+        gcs = _get_gcs_client()
         with tempfile.TemporaryDirectory() as tmp:
             local_path = Path(tmp) / "training_result.joblib"
 

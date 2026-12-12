@@ -86,7 +86,11 @@ def compare_models(
         "baseline": baseline_metrics,
         "candidate": candidate_metrics,
         "improvement_pct": {
-            "rmse": f'{round(improvement_pct,2)} %',
+            "rmse": (
+                f"{round(improvement_pct, 2)} %"
+                if improvement_pct is not None
+                else "N/A"
+            ),
         },
         "candidate_better": candidate_rmse < baseline_rmse,
     }

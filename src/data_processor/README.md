@@ -1,4 +1,4 @@
-# Data Processor — Milestone 4
+# Data Processor
 
 ## Overview
 

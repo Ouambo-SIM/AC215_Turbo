@@ -3,7 +3,7 @@
 set -Eeuo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
-COMPOSE=src/frontend.M4/src/docker-compose.demo.yml
+COMPOSE=src/app/docker-compose.demo.yml
 PORT="${TURBO_MOCK_PORT:-8081}"
 command -v docker >/dev/null || { echo "Docker is required" >&2; exit 2; }
 command -v python3 >/dev/null || { echo "Python 3 is required" >&2; exit 2; }

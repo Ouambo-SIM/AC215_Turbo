@@ -3,11 +3,11 @@ services:
 
   agent:
     build:
-      context: ../../agentic_model_monitor
+      context: ../agentic_model_monitor
       dockerfile: Dockerfile
 
     env_file:
-      - ../../../../secrets/turbo.env
+      - ../../secrets/turbo.env
 
     environment:
       GOOGLE_CLOUD_PROJECT: ac215-507918
@@ -16,7 +16,7 @@ services:
 
     volumes:
       - ${HOME}/.config/gcloud/application_default_credentials.json:/app/adc.json:ro
-      - ../../agentic_model_monitor/agentic_monitoring:/app/agentic_monitoring
+      - ../agentic_model_monitor/agentic_monitoring:/app/agentic_monitoring
 
     entrypoint:
       - /app/.venv/bin/python

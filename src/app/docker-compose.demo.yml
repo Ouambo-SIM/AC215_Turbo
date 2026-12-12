@@ -1,5 +1,5 @@
 # Credential-free UI demonstration ONLY; the API is simulated, not FastAPI.
-name: turbo-ms4-mock-demo
+name: turbo-mock-demo
 services:
   mock-api:
     image: python:3.13-alpine

@@ -29,7 +29,7 @@ features.
 Returns per-feature statistical evidence, p-values, and drift decisions.
 Statistical significance alone does not establish operational impact.
 """
-    alpha: float = 0.05,
+    alpha: float = 0.05
     data = ctx.context.data
     reference_df, current_df = split_data(data)
     results = []

@@ -1,4 +1,4 @@
-# Turbo — Design Document (Milestone 4)
+# Turbo — System Design
 
 This document describes how the Turbo application is designed: what the user sees, how the pieces fit together, how data moves through the system, and how the code is organized.
 
@@ -34,31 +34,31 @@ The left sidebar is a stepper: **Upload model → Evaluate → Experiment → De
 
 **1. Start**
 
-![Start](src/frontend.M4/src/frontend/screenshots/1_start.png)
+![Start](src/app/frontend/screenshots/1_start.png)
 
 **2. Upload the model**
 
-![Upload window](src/frontend.M4/src/frontend/screenshots/2_upload.png)
+![Upload window](src/app/frontend/screenshots/2_upload.png)
 
 **3. Evaluating**
 
-![Evaluating](src/frontend.M4/src/frontend/screenshots/3_evaluating.png)
+![Evaluating](src/app/frontend/screenshots/3_evaluating.png)
 
 **4. Dashboard and recommendation**
 
-![Dashboard](src/frontend.M4/src/frontend/screenshots/4_dashboard.png)
+![Dashboard](src/app/frontend/screenshots/4_dashboard.png)
 
 **5. Experiment running**
 
-![Experiment running](src/frontend.M4/src/frontend/screenshots/5_experiment_running.png)
+![Experiment running](src/app/frontend/screenshots/5_experiment_running.png)
 
 **6. Experiment results and decision**
 
-![Experiment results](src/frontend.M4/src/frontend/screenshots/6_experiment_result.png)
+![Experiment results](src/app/frontend/screenshots/6_experiment_result.png)
 
 **7. Final result**
 
-![Final result](src/frontend.M4/src/frontend/screenshots/7_final.png)
+![Final result](src/app/frontend/screenshots/7_final.png)
 
 *The screenshots show the dashboard with an example agent response based on a real run (drift in `month` and `event_name_1`, MAE up 8.75 %). The experiment numbers are illustrative.*
 
@@ -217,7 +217,7 @@ Secrets should never be committed. For local Compose integration, a private `sec
 
 ## 7. Code organization
 
-The repository separates ingestion, preprocessing, agent, training, API, frontend, and tests. The API and dashboard are implemented under `src/frontend.M4/src/`.
+The repository separates ingestion, preprocessing, agent, training, API, frontend, and tests. The API and dashboard are implemented under `src/app/`.
 
 ```text
 .
@@ -235,13 +235,13 @@ The repository separates ingestion, preprocessing, agent, training, API, fronten
     ├── data_processor/
     ├── agentic_model_monitor/
     ├── training/
-    └── frontend.M4/src/
+    └── app/
         ├── api/                 # turbo_api.py and API tests
         ├── frontend/            # index.html, css/, js/, screenshots/
         └── docker-compose.integration.yml
 ```
 
-The JavaScript dashboard splits API calls, upload flow, rendering, UI state, and helpers across `src/frontend.M4/src/frontend/js/`. FastAPI endpoint tests are in `src/frontend.M4/src/api/tests/`. Browser tests are under the frontend's Playwright test directory.
+The JavaScript dashboard splits API calls, upload flow, rendering, UI state, and helpers across `src/app/frontend/js/`. FastAPI endpoint tests are in `src/app/api/tests/`. Browser tests are under the frontend's Playwright test directory.
 
 ## 8. Error handling
 

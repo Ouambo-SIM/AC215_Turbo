@@ -33,7 +33,7 @@ Examples of the screens and interaction sequence are in the root [application de
 The real frontend and FastAPI backend start together from the **repository root**:
 
 ```bash
-docker compose -f src/frontend.M4/src/docker-compose.integration.yml up -d --build --wait
+docker compose -f src/app/docker-compose.integration.yml up -d --build --wait
 ```
 
 Open <http://127.0.0.1:8080>. This requires the configured `secrets/turbo.env` and host Google ADC credentials; see the root [README](../../../../README.md).
@@ -46,4 +46,4 @@ npx playwright install chromium
 npm test
 ```
 
-Playwright uses a fake API for deterministic UI tests, not the real cloud-backed agent. Full local tests from the repository root: `bash scripts/ms4_verify_local.sh`.
+Playwright uses a fake API for deterministic UI tests, not the real cloud-backed agent. Full local tests from the repository root: `bash scripts/verify_local.sh`.
