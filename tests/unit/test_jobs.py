@@ -7,11 +7,9 @@ that returns a result, crashes, times out, or waits. The job logic around it is 
 import json
 import subprocess
 import threading
-import time
 
 import pytest
-
-import turbo_api
+from everfit_testkit import wait_for_job
 
 AGENT_RESULT = {
     "incident_id": "inc-1",
@@ -27,18 +25,9 @@ class FakeProcess:
         self.stderr = stderr
 
 
-def wait_for_job(client, job_id, timeout=5.0):
-    deadline = time.time() + timeout
-
-    while time.time() < deadline:
-        job = client.get(f"/jobs/{job_id}").json()
-
-        if job["status"] != "running":
-            return job
-
-        time.sleep(0.02)
-
-    raise AssertionError("The job did not finish in time.")
+def _job(env, email="alice@example.edu", kind="evaluation"):
+    ws = env.store.get_user_by_email(email)["id"]
+    return {"id": "job1", "workspace_id": ws, "kind": kind}
 
 
 @pytest.mark.integration
@@ -46,8 +35,8 @@ def wait_for_job(client, job_id, timeout=5.0):
     "path, kind",
     [("/evaluations", "evaluation"), ("/experiments", "experiment")],
 )
-def test_job_finishes_with_the_agent_result(client, monkeypatch, path, kind):
-    monkeypatch.setattr(turbo_api, "run_agent", lambda: AGENT_RESULT)
+def test_job_finishes_with_the_agent_result(everfit_env, client, monkeypatch, path, kind):
+    monkeypatch.setattr(everfit_env.turbo_api, "run_agent", lambda job: AGENT_RESULT)
 
     started = client.post(path)
 
@@ -59,11 +48,11 @@ def test_job_finishes_with_the_agent_result(client, monkeypatch, path, kind):
 
 
 @pytest.mark.integration
-def test_job_reports_an_agent_crash(client, monkeypatch):
-    def crash():
+def test_job_reports_an_agent_crash(everfit_env, client, monkeypatch):
+    def crash(job):
         raise RuntimeError("The agent stopped with an error: boom")
 
-    monkeypatch.setattr(turbo_api, "run_agent", crash)
+    monkeypatch.setattr(everfit_env.turbo_api, "run_agent", crash)
 
     job = wait_for_job(client, client.post("/evaluations").json()["job_id"])
 
@@ -72,11 +61,11 @@ def test_job_reports_an_agent_crash(client, monkeypatch):
 
 
 @pytest.mark.integration
-def test_job_reports_a_timeout(client, monkeypatch):
-    def too_slow():
+def test_job_reports_a_timeout(everfit_env, client, monkeypatch):
+    def too_slow(job):
         raise subprocess.TimeoutExpired(cmd="agent", timeout=1)
 
-    monkeypatch.setattr(turbo_api, "run_agent", too_slow)
+    monkeypatch.setattr(everfit_env.turbo_api, "run_agent", too_slow)
 
     job = wait_for_job(client, client.post("/evaluations").json()["job_id"])
 
@@ -85,21 +74,21 @@ def test_job_reports_a_timeout(client, monkeypatch):
 
 
 @pytest.mark.integration
-def test_second_job_is_refused_while_the_agent_is_busy(client, monkeypatch):
+def test_second_job_is_refused_while_the_workspace_is_busy(everfit_env, client, monkeypatch):
     release = threading.Event()
 
-    def slow_agent():
+    def slow_agent(job):
         release.wait(timeout=5)
         return AGENT_RESULT
 
-    monkeypatch.setattr(turbo_api, "run_agent", slow_agent)
+    monkeypatch.setattr(everfit_env.turbo_api, "run_agent", slow_agent)
     first = client.post("/evaluations")
 
     try:
         second = client.post("/experiments")
 
         assert second.status_code == 409
-        assert "already working" in second.json()["detail"]
+        assert "already running" in second.json()["detail"]
     finally:
         release.set()
 
@@ -107,67 +96,99 @@ def test_second_job_is_refused_while_the_agent_is_busy(client, monkeypatch):
 
 
 @pytest.mark.integration
-def test_new_job_is_allowed_after_the_previous_one_finishes(client, monkeypatch):
-    monkeypatch.setattr(turbo_api, "run_agent", lambda: AGENT_RESULT)
+def test_new_job_is_allowed_after_the_previous_one_finishes(everfit_env, client, monkeypatch):
+    monkeypatch.setattr(everfit_env.turbo_api, "run_agent", lambda job: AGENT_RESULT)
     first = client.post("/evaluations").json()["job_id"]
     wait_for_job(client, first)
 
-    second = client.post("/experiments")
+    second = client.post("/experiments", json={"incident_id": "inc-1"})
 
     assert second.status_code == 200
     assert second.json()["job_id"] != first
 
 
+@pytest.mark.integration
+def test_evaluation_needs_a_connected_database(everfit_env):
+    client = everfit_env.client("new@example.edu", connected=False)
+
+    response = client.post("/evaluations")
+
+    assert response.status_code == 409
+    assert "Connect your database" in response.json()["detail"]
+
+
+@pytest.mark.integration
+def test_evaluation_needs_a_reference_model(everfit_env):
+    client = everfit_env.client("new@example.edu", with_model=False)
+
+    assert client.post("/evaluations").status_code == 409
+
+
+@pytest.mark.integration
+def test_experiment_for_an_unknown_incident_is_refused(client):
+    assert client.post("/experiments", json={"incident_id": "not-mine"}).status_code == 404
+    assert client.post("/experiments", json={"incident_id": "../x"}).status_code == 400
+
+
 @pytest.mark.unit
-def test_run_agent_returns_the_decision_file_the_agent_wrote(monkeypatch, client):
+def test_run_agent_returns_the_decision_file_the_agent_wrote(everfit_env, client, monkeypatch):
+    job = _job(everfit_env)
+    api = everfit_env.turbo_api
+
     def fake_agent(*args, **kwargs):
-        out = turbo_api.ARTIFACTS_DIR / "inc-9"
+        out = api._ws_dir(job["workspace_id"]) / "inc-9"
         out.mkdir(parents=True)
         (out / "agent_decision.json").write_text(json.dumps(AGENT_RESULT), encoding="utf-8")
         return FakeProcess()
 
-    monkeypatch.setattr(turbo_api, "AGENT_URL", "")
-    monkeypatch.setattr(turbo_api.subprocess, "run", fake_agent)
+    monkeypatch.setattr(api, "AGENT_URL", "")
+    monkeypatch.setattr(api.subprocess, "run", fake_agent)
 
-    assert turbo_api.run_agent() == AGENT_RESULT
+    assert api.run_agent(job) == AGENT_RESULT
 
 
 @pytest.mark.unit
-def test_run_agent_falls_back_to_the_json_printed_by_the_agent(monkeypatch, client):
+def test_run_agent_falls_back_to_the_json_printed_by_the_agent(everfit_env, client, monkeypatch):
+    api = everfit_env.turbo_api
     printed = "starting...\n" + json.dumps(AGENT_RESULT) + "\n"
-    monkeypatch.setattr(turbo_api, "AGENT_URL", "")
-    monkeypatch.setattr(turbo_api.subprocess, "run", lambda *a, **k: FakeProcess(stdout=printed))
+    monkeypatch.setattr(api, "AGENT_URL", "")
+    monkeypatch.setattr(api.subprocess, "run", lambda *a, **k: FakeProcess(stdout=printed))
 
-    assert turbo_api.run_agent() == AGENT_RESULT
+    assert api.run_agent(_job(everfit_env)) == AGENT_RESULT
 
 
 @pytest.mark.unit
-def test_run_agent_fails_with_the_last_error_lines(monkeypatch, client):
+def test_run_agent_fails_with_the_last_error_lines(everfit_env, client, monkeypatch):
+    api = everfit_env.turbo_api
     crashed = FakeProcess(returncode=1, stderr="line1\nTraceback: boom")
-    monkeypatch.setattr(turbo_api, "AGENT_URL", "")
-    monkeypatch.setattr(turbo_api.subprocess, "run", lambda *a, **k: crashed)
+    monkeypatch.setattr(api, "AGENT_URL", "")
+    monkeypatch.setattr(api.subprocess, "run", lambda *a, **k: crashed)
 
     with pytest.raises(RuntimeError, match="boom"):
-        turbo_api.run_agent()
+        api.run_agent(_job(everfit_env))
 
 
 @pytest.mark.unit
-def test_run_agent_fails_when_there_is_no_result(monkeypatch, client):
-    monkeypatch.setattr(turbo_api, "AGENT_URL", "")
-    monkeypatch.setattr(turbo_api.subprocess, "run", lambda *a, **k: FakeProcess(stdout="nothing useful"))
+def test_run_agent_fails_when_there_is_no_result(everfit_env, client, monkeypatch):
+    api = everfit_env.turbo_api
+    monkeypatch.setattr(api, "AGENT_URL", "")
+    monkeypatch.setattr(api.subprocess, "run", lambda *a, **k: FakeProcess(stdout="nothing useful"))
 
     with pytest.raises(RuntimeError, match="no agent_decision.json"):
-        turbo_api.run_agent()
+        api.run_agent(_job(everfit_env))
 
 
 @pytest.mark.unit
-def test_parse_last_json_finds_the_last_object_in_text():
-    assert turbo_api._parse_last_json('log {"a": 1} more {"b": 2} end') == {"b": 2}
-    assert turbo_api._parse_last_json("no json here") is None
+def test_parse_last_json_finds_the_last_object_in_text(everfit_env):
+    api = everfit_env.turbo_api
+    assert api._parse_last_json('log {"a": 1} more {"b": 2} end') == {"b": 2}
+    assert api._parse_last_json("no json here") is None
 
 
 @pytest.mark.unit
-def test_safe_id_blocks_path_tricks():
-    assert turbo_api._safe_id("inc-1_a") == "inc-1_a"
-    assert turbo_api._safe_id("../etc") is None
-    assert turbo_api._safe_id(None) is None
+def test_safe_id_blocks_path_tricks(everfit_env):
+    api = everfit_env.turbo_api
+    assert api._safe_id("inc-1_a") == "inc-1_a"
+    assert api._safe_id("../etc") is None
+    assert api._safe_id(None) is None
+    assert api._safe_id("x" * 65) is None

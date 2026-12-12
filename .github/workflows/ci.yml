@@ -13,6 +13,20 @@ jobs:
     name: Backend lint, tests and >=70% coverage
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    # Disposable PostgreSQL for the application-store tests (never a real Supabase project).
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: everfit_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -26,6 +40,8 @@ jobs:
       - name: Install locked backend dependencies
         run: uv sync --locked --python 3.13
       - name: Run backend checks and enforce coverage
+        env:
+          EVERFIT_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/everfit_test
         run: uv run --locked just ci
       - name: Upload backend test and coverage reports
         if: always()

@@ -49,6 +49,22 @@ uv run --locked python -m pytest -q \
   --cov-report=term-missing --cov-fail-under=70
 ```
 
+## EverFit.ai multi-user and security tests
+
+| File | Scope |
+|---|---|
+| `tests/unit/test_everfit_security.py` | Argon2id hashing, signed/expiring sessions, key encryption, key classification |
+| `tests/unit/test_everfit_auth.py` | Sign-in, lockout, IP throttling, allowlist, CSRF header, every endpoint requires a session |
+| `tests/unit/test_everfit_connections.py` | Supabase URL / SSRF validation, keys, tables, schema checks, connect/switch/disconnect |
+| `tests/integration/test_everfit_multiuser.py` | Isolation between users, concurrent uploads and evaluations, global run limit, shared job state, dead-worker detection |
+| `tests/unit/test_everfit_store_and_tools.py` | Application store, versioned model storage, run context, setup scripts |
+| `tests/unit/test_everfit_agent_context.py` | The agent uses only the job's workspace connection, table and model |
+| `tests/integration/test_everfit_postgres.py` | The SQL migration and the store on real PostgreSQL (skipped unless `EVERFIT_TEST_DATABASE_URL` is set) |
+
+They use a temporary SQLite database, a fake Supabase and local model storage. Never set
+`EVERFIT_TEST_DATABASE_URL` to the real Supabase project: point it at a disposable
+Postgres (CI starts one as a service container).
+
 ## Browser tests
 
 ```bash
@@ -58,7 +74,7 @@ npx playwright install chromium
 npm test
 ```
 
-The browser tests use a stubbed API to exercise loading states, user flows and errors. They do not verify real model training.
+The browser tests use a stubbed API to exercise sign-in, the database connection window, loading states, user flows and errors. They do not verify real model training.
 
 ## Container integration
 

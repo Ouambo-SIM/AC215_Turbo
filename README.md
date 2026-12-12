@@ -1,6 +1,8 @@
-# Turbo — Agentic Model Maintenance
+# EverFit.ai (Turbo) — Agentic Model Maintenance
 
-Turbo is a local, containerized interface for investigating retail forecasting-model drift. It connects a dashboard to a FastAPI service and monitoring agent, with Supabase data access, experiment tracking, model artifacts, and a human approval step for model replacement.
+EverFit.ai (formerly Turbo) is a containerized, multi-user interface for investigating retail forecasting-model drift. It connects a dashboard to a FastAPI service and monitoring agent, with Supabase data access, experiment tracking, model artifacts, and a human approval step for model replacement.
+
+Each invited presenter signs in with an email and password and works in a private workspace: their own Supabase database connection (default table `Drift_Dataset`), reference model versions, evaluation and experiment jobs, results and approvals. Shared state lives in the `everfit_app` schema of the existing Supabase Postgres database. **One-time setup: [docs/EVERFIT_SETUP.md](docs/EVERFIT_SETUP.md).**
 
 ## Architecture
 
@@ -35,13 +37,15 @@ cp secrets/turbo.env.example secrets/turbo.env
 gcloud auth application-default login
 ```
 
+Then follow [docs/EVERFIT_SETUP.md](docs/EVERFIT_SETUP.md) once: add `EVERFIT_DATABASE_URL`, run `db/everfit_app_schema.sql` in the Supabase SQL Editor, generate the session/encryption secrets and set the presenters' passwords.
+
 From the **repository root**, start the actual nginx frontend and FastAPI application:
 
 ```bash
 docker compose -f src/app/docker-compose.integration.yml up -d --build --wait
 ```
 
-Open <http://127.0.0.1:8080>. API health is exposed through nginx at <http://127.0.0.1:8080/api/health>.
+Open <http://127.0.0.1:8080>, sign in, connect your database, then choose the demo model or upload a trusted model. API health is exposed through nginx at <http://127.0.0.1:8080/api/health>.
 
 To inspect and stop services:
 
@@ -96,9 +100,14 @@ nginx forwards `/api/*` to the FastAPI container. Major routes include:
 
 | Method | Path through nginx | Function |
 |---|---|---|
-| `GET` | `/api/health` | API health |
-| `GET` | `/api/ready` | Local configuration checks |
-| `POST` | `/api/models/upload` | Upload a trusted model |
+| `GET` | `/api/health` | API health (no sign-in) |
+| `GET` | `/api/ready` | Local configuration checks (no sign-in) |
+| `POST` | `/api/auth/login`, `/api/auth/logout` | Sign in / out (session cookie) |
+| `GET` | `/api/auth/me` | User and workspace status |
+| `GET` `POST` `DELETE` | `/api/connection` | Workspace database connection (validated; key never returned) |
+| `POST` | `/api/models/demo` | Copy the pre-approved demo reference model into the workspace |
+| `POST` | `/api/models/upload` | Upload a trusted model (trusted presenters only) |
+| `GET` | `/api/models` | Workspace model versions |
 | `POST` | `/api/evaluations` | Start an evaluation |
 | `POST` | `/api/experiments` | Start an experiment |
 | `GET` | `/api/jobs/{job_id}` | Poll background work |
@@ -109,7 +118,9 @@ See [design.md](design.md) for request/response shapes and diagrams.
 ## Operational boundaries
 
 - Local health/readiness checks confirm service connectivity and settings, **not** remote permissions or the outcome of a cloud-backed evaluation.
-- Model approval is an explicit action. The current API does not independently enforce a verified-metric-improvement policy, and its job state is in memory. Restrict use to trusted local environments and isolated test artifacts.
+- Model approval is an explicit action and requires a recorded baseline–candidate RMSE comparison. Every promotion creates a new model version; earlier versions, including the original reference model, are kept.
+- Job state is in the application database with a heartbeat, so any backend replica can report it and a run whose worker stopped is marked as failed instead of being lost silently.
+- Every workspace endpoint requires sign-in; one evaluation or experiment can run per workspace, and `MAX_CONCURRENT_AGENT_RUNS` (default 3) limits runs across all users.
 - Training, Supabase, OpenAI, W&B and GCS require their own credentials and service permissions.
 
 ## Component documentation

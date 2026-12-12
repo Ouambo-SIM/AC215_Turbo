@@ -3,29 +3,51 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Turbo - Model Health Dashboard</title>
+    <title>EverFit.ai - Model Health Dashboard</title>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="css/styles.css">
 </head>
 <body>
 
+    <!-- Sign-in screen: shown until the user has a valid session -->
+    <div class="login-screen" id="loginScreen">
+        <form class="login-card" id="loginForm" novalidate>
+            <div class="logo-area login-logo"><div class="logo-icon"></div><span>EverFit.ai</span></div>
+            <h1 class="login-title">Sign in</h1>
+            <p class="muted" style="margin-bottom:20px;">Access is limited to invited presenters.</p>
+            <label class="field-label" for="loginEmail">Email</label>
+            <input class="text-input" id="loginEmail" type="email" autocomplete="username" required>
+            <label class="field-label" for="loginPassword">Password</label>
+            <input class="text-input" id="loginPassword" type="password" autocomplete="current-password" required>
+            <div class="validation-feedback-box feedback-error" id="loginError" role="alert"></div>
+            <button class="btn btn-primary btn-block" id="loginBtn" type="submit" style="margin-top:20px;">Sign in</button>
+        </form>
+    </div>
+
     <!-- Sidebar: the flow, step by step -->
     <div class="sidebar">
-        <div class="logo-area"><div class="logo-icon"></div><span>Turbo</span></div>
+        <div class="logo-area"><div class="logo-icon"></div><span>EverFit.ai</span></div>
+        <div class="nav-section-title">Database</div>
+        <div class="db-status" id="dbStatus">
+            <div class="db-status-line"><span class="dot" id="dbDot"></span><span id="dbStatusText">Not connected</span></div>
+            <div class="muted db-detail" id="dbStatusDetail"></div>
+        </div>
+        <button class="btn btn-outline btn-block" id="connectDbBtn" style="margin-bottom:24px;">🔌 Connect Database</button>
         <div class="nav-section-title">Flow</div>
         <ol class="stepper" id="stepper">
-            <li class="step active" data-step="1"><span class="num">1</span>Upload model</li>
+            <li class="step active" data-step="1"><span class="num">1</span>Choose model</li>
             <li class="step" data-step="2"><span class="num">2</span>Evaluate</li>
             <li class="step" data-step="3"><span class="num">3</span>Experiment</li>
             <li class="step" data-step="4"><span class="num">4</span>Decide</li>
             <li class="step" data-step="5"><span class="num">5</span>Final result</li>
         </ol>
         <div class="user-profile">
-            <div class="avatar">AM</div>
-            <div>
-                <div style="font-size: 0.875rem; font-weight:600;">Alex Morgan</div>
-                <div style="font-size: 0.75rem; color: var(--text-muted);">MLOps Engineer</div>
+            <div class="avatar" id="userAvatar">?</div>
+            <div style="min-width:0; flex-grow:1;">
+                <div class="user-email" id="userEmail"></div>
+                <div style="font-size: 0.75rem; color: var(--text-muted);" id="userRole"></div>
             </div>
+            <button class="btn-link" id="logoutBtn" title="Sign out">Sign out</button>
         </div>
     </div>
 
@@ -33,7 +55,7 @@
         <div class="top-navbar">
             <div class="page-title"><h1>Model health</h1></div>
             <div class="top-controls">
-                <button class="btn btn-primary" id="openUploadModalBtn">📤 Upload model</button>
+                <button class="btn btn-primary" id="openUploadModalBtn">📤 Choose model</button>
             </div>
         </div>
 
@@ -43,9 +65,9 @@
                 <!-- Before any upload -->
                 <div class="card empty-state" id="emptyState">
                     <div class="icon">📦</div>
-                    <h2>Upload a model to start</h2>
-                    <p class="muted">Turbo’s agent will check the data, look for drift, and recommend what to do.</p>
-                    <button class="btn btn-primary" id="emptyUploadBtn" style="margin-top:16px;">📤 Upload model</button>
+                    <h2 id="emptyTitle">Connect your database to start</h2>
+                    <p class="muted" id="emptyText">EverFit.ai’s agent will check the data, look for drift, and recommend what to do.</p>
+                    <button class="btn btn-primary" id="emptyUploadBtn" style="margin-top:16px;">📤 Choose model</button>
                 </div>
 
                 <!-- While the agent is evaluating -->
@@ -125,8 +147,17 @@
     <div class="modal-overlay" id="uploadModal">
         <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="uploadTitle">
             <button class="modal-close" id="closeUploadModalBtn" aria-label="Close">&times;</button>
-            <h2 id="uploadTitle" style="margin-bottom:8px; font-size:1.25rem; font-weight:700;">Upload the model to evaluate</h2>
-            <p class="muted" style="margin-bottom:20px;">A trained scikit-learn model. Turbo will evaluate it right after the upload.</p>
+            <h2 id="uploadTitle" style="margin-bottom:8px; font-size:1.25rem; font-weight:700;">Choose the model to evaluate</h2>
+            <p class="muted" style="margin-bottom:16px;">EverFit.ai evaluates the model on your connected database right away.</p>
+            <div class="demo-choice">
+                <div>
+                    <div style="font-weight:600;">Demo reference model</div>
+                    <div class="muted">The pre-approved production model used in the showcase.</div>
+                </div>
+                <button class="btn btn-outline" id="useDemoBtn">Use demo model</button>
+            </div>
+            <div class="upload-section" id="uploadSection">
+            <div class="or-divider"><span>or upload your own trusted model</span></div>
             <div class="dropzone-container" id="dropzone" tabindex="0">
                 <div class="dropzone-icon">📦</div>
                 <div style="font-weight: 500; font-size:0.95rem; margin-bottom:4px;">Drag and drop the model file here</div>
@@ -134,11 +165,36 @@
                 <input type="file" id="fileInput" class="file-input" accept=".joblib,.pkl">
             </div>
             <div id="validationFeedback" class="validation-feedback-box"></div>
+            </div>
+            <p class="muted hidden" id="uploadRestricted" style="margin-top:12px;">Uploading .pkl/.joblib files is limited to trusted presenters, because these files can run code when loaded.</p>
             <div class="modal-footer">
                 <button class="btn btn-outline" id="cancelUploadBtn">Cancel</button>
                 <button class="btn btn-primary" id="submitUploadBtn" disabled>Upload and evaluate</button>
             </div>
         </div>
+    </div>
+
+    <!-- Database connection modal -->
+    <div class="modal-overlay" id="dbModal">
+        <form class="modal-card" id="dbForm" role="dialog" aria-modal="true" aria-labelledby="dbTitle" novalidate>
+            <button class="modal-close" type="button" id="closeDbModalBtn" aria-label="Close">&times;</button>
+            <h2 id="dbTitle" style="margin-bottom:8px; font-size:1.25rem; font-weight:700;">Connect your Supabase database</h2>
+            <p class="muted" style="margin-bottom:16px;">EverFit.ai only reads the monitoring table. A read-only key is recommended. Your key is encrypted and never shown again.</p>
+            <div class="db-current hidden" id="dbCurrent"></div>
+            <label class="field-label" for="dbUrl">Supabase URL</label>
+            <input class="text-input" id="dbUrl" type="url" placeholder="https://your-project-ref.supabase.co" autocomplete="off" spellcheck="false">
+            <label class="field-label" for="dbKey">Supabase API key</label>
+            <input class="text-input" id="dbKey" type="password" autocomplete="new-password" spellcheck="false" placeholder="Paste your API key">
+            <label class="field-label" for="dbTable">Table name</label>
+            <input class="text-input" id="dbTable" type="text" value="Drift_Dataset" autocomplete="off" spellcheck="false">
+            <div class="validation-feedback-box" id="dbFeedback" role="alert"></div>
+            <div class="modal-footer">
+                <button class="btn btn-danger hidden" type="button" id="disconnectDbBtn">Disconnect</button>
+                <span style="flex-grow:1;"></span>
+                <button class="btn btn-outline" type="button" id="cancelDbBtn">Cancel</button>
+                <button class="btn btn-primary" type="submit" id="submitDbBtn">Connect</button>
+            </div>
+        </form>
     </div>
 
     <div class="toast-wrap" id="toastWrap" aria-live="polite"></div>
@@ -151,5 +207,6 @@
     <script src="js/render.js"></script>
     <script src="js/flow.js"></script>
     <script src="js/upload.js"></script>
+    <script src="js/session.js"></script>
 </body>
 </html>

@@ -88,12 +88,14 @@ class MonitoringAgent:
         SUPABASE_KEY,
         run_mode: str = "evaluation",
         source_incident_id: str | None = None,
+        table: str = "Drift_Dataset",
+        reference_model_uri: str | None = None,
     ) -> AgentResponse:
 
-        # Load data once
-        data = get_supabase_data(SUPABASE_URL, SUPABASE_KEY, p=128, include_all_lags=True)
+        # Load data once (read-only) from the workspace's own table
+        data = get_supabase_data(SUPABASE_URL, SUPABASE_KEY, p=128, include_all_lags=True, table=table)
         # Shared context for agent tools
-        baseline = load_pipeline_from_gcs()
+        baseline = load_pipeline_from_gcs(reference_model_uri)
         if baseline is None:
             raise RuntimeError("Production reference model could not be loaded")
         runtime_context = MonitoringContext(data=data, incident=incident_id,

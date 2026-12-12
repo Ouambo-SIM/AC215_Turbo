@@ -188,38 +188,128 @@ def validate_monitoring_data(df, current_size=30):
     }
 
 
+DEFAULT_MONITORING_TABLE = "Drift_Dataset"
+
+# Columns written by src/sales_ingestion/inserter.py plus the fields the agent needs.
+REQUIRED_SOURCE_COLUMNS = (
+    "id",
+    "created_at",
+    "sales_quantity",
+    "lag_features",
+    "sell_price",
+    "wday",
+    "month",
+    "day_of_month",
+    "event_name_1",
+    "event_type_1",
+    "event_name_2",
+    "event_type_2",
+)
+
+TABLE_NAME_PATTERN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,62}$")
+MAX_MONITORING_ROWS = 1000
+
+
+def validate_table_name(table):
+    """Accept only a plain Postgres identifier (capitalization is preserved)."""
+    if not isinstance(table, str) or not TABLE_NAME_PATTERN.fullmatch(table):
+        raise ValueError(
+            "Table name must start with a letter or underscore and contain only "
+            "letters, digits and underscores (max 63 characters)"
+        )
+    return table
+
+
+def check_monitoring_schema(records, lag_periods=128):
+    """Check raw records against the ingestion schema and the agent's minimum needs.
+
+    Returns the flattened DataFrame and the quality report. Raises ValueError with a
+    message that is safe to show to users (it never contains credentials).
+    """
+    if not records:
+        raise ValueError("The table is empty")
+
+    columns = set(records[0]) if isinstance(records[0], dict) else set()
+    missing = [c for c in REQUIRED_SOURCE_COLUMNS if c not in columns]
+    if missing:
+        raise ValueError("The table is missing required columns: " + ", ".join(missing))
+
+    df = flatten_monitoring_records(
+        records, lag_periods=lag_periods, include_all_lags=True
+    )
+
+    target = pd.to_numeric(df["sales_quantity"], errors="coerce")
+    if (df["sales_quantity"].notna() & target.isna()).any():
+        raise ValueError("Non-numeric values in sales_quantity")
+    if target.notna().sum() < 32:
+        raise ValueError("Need at least 32 records with sales_quantity")
+
+    report = validate_monitoring_data(df)
+    if not report["ready_for_drift"]:
+        raise ValueError("Dataset not ready for monitoring: " + "; ".join(report["issues"]))
+    return df, report
+
+
+def _create_client(SUPABASE_URL, SUPABASE_KEY, timeout=None):
+    from supabase import create_client
+
+    if timeout is None:
+        return create_client(SUPABASE_URL, SUPABASE_KEY)
+
+    from supabase import ClientOptions
+
+    return create_client(
+        SUPABASE_URL,
+        SUPABASE_KEY,
+        options=ClientOptions(postgrest_client_timeout=timeout),
+    )
+
+
+def fetch_monitoring_records(
+    SUPABASE_URL,
+    SUPABASE_KEY,
+    table=DEFAULT_MONITORING_TABLE,
+    limit=MAX_MONITORING_ROWS,
+    timeout=None,
+):
+    """Read-only: the newest `limit` rows of `table`. No writes are ever issued."""
+    if not SUPABASE_URL or not SUPABASE_KEY:
+        raise ValueError("Supabase URL and key are required")
+    validate_table_name(table)
+    if type(limit) is not int or not 1 <= limit <= MAX_MONITORING_ROWS:
+        raise ValueError(f"limit must be between 1 and {MAX_MONITORING_ROWS}")
+
+    client = _create_client(SUPABASE_URL, SUPABASE_KEY, timeout=timeout)
+
+    response = (
+        client.schema("public")
+        .table(table)
+        .select("*")
+        .order("id", desc=True)
+        .limit(limit)
+        .execute()
+    )
+    return response.data or []
+
+
 def get_supabase_data(
     SUPABASE_URL,
     SUPABASE_KEY,
     p=56,
     date=None,
     include_all_lags=False,
+    table=DEFAULT_MONITORING_TABLE,
 ):
     """Fetch sales records and return the monitoring DataFrame.
 
-    Keeps the original function signature.
+    Keeps the original function signature (table is a new optional argument).
     The date argument is retained but does not apply a filter.
     """
 
-    if not SUPABASE_URL or not SUPABASE_KEY:
-        raise ValueError("Supabase URL and key are required")
-
-    from supabase import create_client
-
-    client = create_client(SUPABASE_URL, SUPABASE_KEY)
-
-    # Obtain the latest 1000 inserted records.
-    response = (
-        client.schema("public")
-        .table("sales_records")
-        .select("*")
-        .order("id", desc=True)
-        .limit(1000)
-        .execute()
-    )
+    records = fetch_monitoring_records(SUPABASE_URL, SUPABASE_KEY, table=table)
 
     return flatten_monitoring_records(
-        response.data or [],
+        records,
         lag_periods=p,
         include_all_lags=include_all_lags,
     )

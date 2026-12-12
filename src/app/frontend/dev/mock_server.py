@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Try the Turbo dashboard on your computer with a MOCK API (no keys, no Docker, no agent).
+"""Try the EverFit.ai dashboard on your computer with a MOCK API (no keys, no Docker, no agent).
+
+Sign in with any email and password (mock only), then connect any
+https://<20 letters>.supabase.co URL and any key: nothing is contacted.
 
 What it does
     - serves the dashboard (index.html, css/, js/) from the folder above this file
@@ -31,6 +34,7 @@ ROOT = Path(__file__).resolve().parent.parent          # the frontend folder
 JOBS = {}                                              # job_id -> {"ready_at", "result" | "error"}
 LOCK = threading.Lock()
 OPTS = None
+MOCK_SESSION = {"signed_in": False, "connection": None}
 
 
 EVALUATION = {
@@ -93,12 +97,27 @@ class Handler(SimpleHTTPRequestHandler):
         length = int(self.headers.get("Content-Length") or 0)
         return self.rfile.read(length) if length else b""
 
+    def _me(self):
+        return {"user": {"email": MOCK_SESSION["email"], "trusted_presenter": True, "can_upload_models": True},
+                "workspace": {"connection": MOCK_SESSION["connection"], "production_model": None,
+                              "active_job": None}}
+
+    def do_DELETE(self):
+        if self.path == "/api/connection":
+            MOCK_SESSION["connection"] = None
+            return self._json({"connection": None})
+        return self._json({"detail": "Not found"}, 404)
+
     def do_GET(self):
         if not self.path.startswith("/api/"):
             return super().do_GET()
         path = self.path[len("/api"):]
         if path == "/health":
             return self._json({"status": "ok", "storage": "mock"})
+        if not MOCK_SESSION["signed_in"]:
+            return self._json({"detail": "Please sign in."}, 401)
+        if path == "/auth/me":
+            return self._json(self._me())
         if path.startswith("/jobs/"):
             job = JOBS.get(path.rsplit("/", 1)[1])
             if job is None:
@@ -113,6 +132,28 @@ class Handler(SimpleHTTPRequestHandler):
     def do_POST(self):
         path = self.path[len("/api"):] if self.path.startswith("/api/") else self.path
         raw = self._body()
+        if path == "/auth/login":
+            body = json.loads(raw or b"{}")
+            if not body.get("email") or not body.get("password"):
+                return self._json({"detail": "Invalid email or password."}, 401)
+            MOCK_SESSION.update(signed_in=True, email=body["email"])
+            return self._json(self._me())
+        if path == "/auth/logout":
+            MOCK_SESSION["signed_in"] = False
+            return self._json({"signed_out": True})
+        if not MOCK_SESSION["signed_in"]:
+            return self._json({"detail": "Please sign in."}, 401)
+        if path == "/connection":
+            body = json.loads(raw or b"{}")
+            host = str(body.get("url", "")).removeprefix("https://").rstrip("/")
+            if not (host.endswith(".supabase.co") and len(host.split(".")[0]) == 20):
+                return self._json({"detail": "Only Supabase project URLs (https://<project-ref>.supabase.co) are accepted."}, 400)
+            MOCK_SESSION["connection"] = {"host": host, "table": body.get("table") or "Drift_Dataset",
+                                          "key_fingerprint": "mock00000000", "key_kind": "anon",
+                                          "privileged_key": False, "rows_checked": 1000, "connected_at": None}
+            return self._json({"connection": MOCK_SESSION["connection"], "warnings": []})
+        if path == "/models/demo":
+            return self._json({"model_version": "demo", "model_uri": "mock://demo", "source": "demo"})
         if path == "/models/upload":
             return self._json({"model_version": "production_latest", "model_uri": "mock://production_latest"})
         if path == "/evaluations":

@@ -36,12 +36,12 @@ coverage:
         --junitxml=pytest-results.xml
 
 lint:
-    ruff check --config ruff.toml tests src/app/api src/data_processor src/agentic_model_monitor/agentic_monitoring/agent
+    ruff check --config ruff.toml tests src/app/api src/data_processor src/agentic_model_monitor/agentic_monitoring/agent scripts/manage_users.py scripts/generate_secrets.py
 
 format-check:
     ruff format --check --config ruff.toml tests src/app/api/tests
 
 build-check:
-    {{python}} -m compileall -q tests src/app/api src/data_processor/monitoring_data.py src/agentic_model_monitor/agentic_monitoring/agent/evaluation_evidence.py
+    {{python}} -m compileall -q tests src/app/api src/data_processor/monitoring_data.py src/agentic_model_monitor/agentic_monitoring/agent/evaluation_evidence.py src/agentic_model_monitor/agentic_monitoring/main.py scripts/manage_users.py scripts/generate_secrets.py
 
 ci: build-check lint coverage

@@ -6,6 +6,10 @@ import base64
 ROOT = Path(__file__).resolve().parent.parent
 
 SECRET_KEYS = {
+    "EVERFIT_DATABASE_URL",
+    "EVERFIT_SESSION_SECRET",
+    "EVERFIT_ENCRYPTION_KEY",
+    "EVERFIT_AUTHORIZED_EMAILS",
     "OPENAI_API_KEY",
     "SUPABASE_KEY",
     "SUPABASE_SERVICE_ROLE_KEY",
@@ -29,6 +33,11 @@ CONFIG_KEYS = {
     "WANDB_PROJECT",
     "TURBO_EXPERIMENT_ONE_SHOT",
     "TURBO_EXPERIMENT_REPLAY_RUN_ID",
+    "EVERFIT_MODEL_STORE_URI",
+    "EVERFIT_DEMO_MODEL_URI",
+    "EVERFIT_SESSION_HOURS",
+    "EVERFIT_MAX_UPLOAD_MB",
+    "MAX_CONCURRENT_AGENT_RUNS",
 }
 
 
@@ -109,6 +118,10 @@ config.update({
     "TURBO_USE_ADC_DIRECT": "1",
     "TURBO_RUN_MODE": "evaluation",
     "TURBO_EXPERIMENT_ALLOW_TRAINING": "0",
+    # EverFit.ai: secure session cookies, no untrusted pickle uploads in the cluster.
+    "EVERFIT_COOKIE_SECURE": "1",
+    "EVERFIT_TRUST_PROXY": "1",
+    "EVERFIT_LOCAL_DEV_UPLOADS": "0",
 })
 
 
@@ -152,8 +165,11 @@ def apply_resource(kind, name, values):
         check=True,
     )
 
-if not secrets.get("OPENAI_API_KEY"):
-    raise RuntimeError("OPENAI_API_KEY is missing")
+for required in ("OPENAI_API_KEY", "EVERFIT_DATABASE_URL",
+                 "EVERFIT_SESSION_SECRET", "EVERFIT_ENCRYPTION_KEY"):
+    if not secrets.get(required):
+        # Only the name is printed, never a value.
+        raise RuntimeError(f"{required} is missing from secrets/turbo.env")
 
 apply_resource("ConfigMap", "turbo-config", config)
 apply_resource("Secret", "turbo-secrets", secrets)

@@ -148,3 +148,25 @@ body { background-color: var(--bg-main); color: var(--text-main); display: flex;
     .dashboard-grid { display: block; padding: 0; }
     .right-panel { position: static; margin-top: 24px; }
 }
+
+/* ---------------------------------------------------------------- EverFit.ai: sign-in, database, demo model */
+.login-screen { position: fixed; inset: 0; background: var(--bg-main); display: flex; align-items: center; justify-content: center; z-index: 3000; }
+.login-card { background: #fff; border: 1px solid var(--border); border-radius: 16px; width: 400px; max-width: calc(100vw - 32px); padding: 32px; box-shadow: 0 20px 25px -5px rgba(0,0,0,0.06); }
+.login-logo { margin-bottom: 20px; }
+.login-title { font-size: 1.35rem; font-weight: 700; margin-bottom: 4px; }
+.field-label { display: block; font-size: 0.8rem; font-weight: 600; color: var(--text-main); margin: 14px 0 6px; }
+.text-input { width: 100%; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; font-size: 0.9rem; font-family: inherit; }
+.text-input:focus { outline: 2px solid #c7d2fe; border-color: var(--primary); }
+.btn:disabled { opacity: 0.6; cursor: not-allowed; }
+.btn-link { background: none; border: none; color: var(--text-muted); font-size: 0.75rem; cursor: pointer; text-decoration: underline; flex-shrink: 0; }
+.user-email { font-size: 0.8rem; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.db-status { border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; margin-bottom: 10px; }
+.db-status-line { display: flex; align-items: center; gap: 8px; font-size: 0.85rem; font-weight: 600; }
+.db-detail { font-size: 0.75rem; margin-top: 4px; word-break: break-all; }
+.dot { width: 9px; height: 9px; border-radius: 50%; background: #cbd5e1; flex-shrink: 0; }
+.dot.ok { background: var(--success); }
+.db-current { background: #f1f5f9; border-radius: 8px; padding: 10px 12px; font-size: 0.8rem; margin-bottom: 6px; }
+.demo-choice { display: flex; justify-content: space-between; align-items: center; gap: 16px; border: 1px solid var(--border); border-radius: 12px; padding: 16px; }
+.or-divider { text-align: center; color: var(--text-muted); font-size: 0.8rem; margin: 16px 0 12px; }
+.modal-overlay form.modal-card { display: block; }
+.btn .spinner { margin-top: 0; }

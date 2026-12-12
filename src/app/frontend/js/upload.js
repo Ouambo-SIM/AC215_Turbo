@@ -5,14 +5,22 @@ const modal = $("uploadModal"), dropzone = $("dropzone"), fileInput = $("fileInp
 const submitBtn = $("submitUploadBtn"), feedback = $("validationFeedback");
 let selectedFile = null;
 
-function openModal() { modal.classList.add("active"); resetUploadForm(); }
+function openModal() {
+    if (!requireConnection()) return;
+    const canUpload = !!state.user?.can_upload_models;
+    $("uploadSection").classList.toggle("hidden", !canUpload);
+    $("uploadRestricted").classList.toggle("hidden", canUpload);
+    submitBtn.classList.toggle("hidden", !canUpload);
+    modal.classList.add("active");
+    resetUploadForm();
+}
 function closeModal() { modal.classList.remove("active"); }
 $("openUploadModalBtn").addEventListener("click", openModal);
 $("emptyUploadBtn").addEventListener("click", openModal);
 $("closeUploadModalBtn").addEventListener("click", closeModal);
 $("cancelUploadBtn").addEventListener("click", closeModal);
 modal.addEventListener("click", (e) => { if (e.target === modal) closeModal(); });
-document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeModal(); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") { closeModal(); closeDbModal(); } });
 
 dropzone.addEventListener("click", () => fileInput.click());
 dropzone.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); fileInput.click(); } });
@@ -46,8 +54,9 @@ submitBtn.addEventListener("click", () => {
     if (!selectedFile) return;
     const file = selectedFile;
     closeModal();
-    runEvaluation(file);
+    runEvaluation({ file });
 });
+$("useDemoBtn").addEventListener("click", () => { closeModal(); runEvaluation({ demo: true }); });
 function resetUploadForm() {
     selectedFile = null; fileInput.value = ""; submitBtn.disabled = true;
     feedback.style.display = "none"; feedback.innerHTML = "";

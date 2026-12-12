@@ -1,46 +1,39 @@
 """
-Turbo API: the bridge between the Turbo dashboard (index.html) and the monitoring agent.
+EverFit.ai API (formerly Turbo): the bridge between the dashboard and the monitoring agent.
 
-Each button runs the agent exactly as you would from the terminal:
+Every user signs in (email + password, see scripts/manage_users.py) and works in a private
+workspace with its own database connection, reference model, jobs, results and approvals.
+Shared state (accounts, workspaces, jobs, model versions, audit log) lives in the
+`everfit_app` schema of the application's Supabase Postgres database, so any backend
+replica can answer any request.
 
-    python -m agentic_monitoring.main
+Endpoints (all under /api through nginx):
+    GET    /health                      liveness (no sign-in)
+    GET    /ready                       non-secret configuration summary (no sign-in)
+    POST   /auth/login   {email, password}  -> sets the session cookie
+    POST   /auth/logout
+    GET    /auth/me                     user + workspace status
+    GET    /connection                  the workspace's database connection (never the key)
+    POST   /connection   {url, key, table}  validate, then save (keeps the old one on failure)
+    DELETE /connection
+    POST   /models/demo                 copy the pre-approved demo reference model
+    POST   /models/upload (file)        trusted presenters only
+    GET    /models                      the workspace's model versions
+    POST   /evaluations                 -> {job_id}
+    POST   /experiments  {incident_id?} -> {job_id}
+    GET    /jobs/{job_id}               -> {status: running|done|error, result?, error?}
+    POST   /decisions    {decision, incident_id, experiment_id}
 
-The agent saves its answer in artifacts/<incident_id>/agent_decision.json; the API reads
-that file and sends it to the dashboard.
-
-Put this file next to the `agentic_monitoring/` folder (src/agentic_model_monitor/) and run:
-
-    export SUPABASE_URL=...  SUPABASE_KEY=...  OPENAI_API_KEY=...
-    uvicorn turbo_api:app --host 0.0.0.0 --port 8080
-
-Endpoints (the ones the dashboard calls):
-    GET  /health
-    POST /models/upload   (file)   -> {model_version, model_uri}
-    POST /evaluations              -> {job_id}      runs the agent
-    POST /experiments              -> {job_id}      runs the agent again
-    GET  /jobs/{job_id}            -> {status: running|done|error, result?: agent_decision.json, error?}
-    POST /decisions       {decision: approve|reject, incident_id?, experiment_id?}
-                                   -> {production_model_version, decision}
-
-The agent takes minutes, so /evaluations and /experiments answer at once with a job id;
-the dashboard asks /jobs/{job_id} every few seconds until it is done.
-
-Shared storage (the team's GCS bucket):
-    GS_BUCKET=ac215-final-project        (same variable as the other containers)
-    GCS_PREFIX=agentic_model_monitor/artifacts
-The agent's main.py works with the local artifacts/ folder, so the API keeps it in sync:
-  - before each agent run: download production_latest/ and registry.json from the bucket
-  - after each run, upload or decision: upload the new files to the bucket
-Credentials: on Cloud Run, the service account attached to the service; locally,
-`gcloud auth application-default login` or GOOGLE_APPLICATION_CREDENTIALS pointing to a key in secrets/.
-Without GS_BUCKET everything stays local (fine for a laptop demo).
+The agent runs as `python -m agentic_monitoring.main` (subprocess) or, when AGENT_URL is
+set, through the agent service. It receives only EVERFIT_JOB_ID and loads its workspace
+context (connection, model) from the application database itself.
 """
 from __future__ import annotations
 
 import json
+import logging
 import math
 import os
-import shutil
 import subprocess
 import sys
 import threading
@@ -51,13 +44,17 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import Depends, FastAPI, File, HTTPException, Request, Response, UploadFile
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
-import logging
-import google.auth
-from google.auth import impersonated_credentials
-from google.cloud import storage
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field
+
+from everfit import auth
+from everfit.connections import ConnectionValidationError, probe_connection
+from everfit.model_store import ModelStore, ModelStoreError, model_extension, sha256_hex
+from everfit.security import ConfigurationError, encrypt_secret, is_privileged_key
+from everfit.store import JobAdmissionError, get_store
 
 logger = logging.getLogger("uvicorn.error")
 
@@ -67,12 +64,21 @@ logger = logging.getLogger("uvicorn.error")
 # ---------------------------------------------------------------------------
 APP_DIR = Path(__file__).resolve().parent                 # where agentic_monitoring/ lives
 ARTIFACTS_DIR = APP_DIR / os.getenv("ARTIFACTS_DIR", "artifacts")
-BASELINE_PATH = Path(os.getenv("BASELINE_MODEL_PATH",
-                               str(ARTIFACTS_DIR / "production_latest" / "training_result.joblib")))
 REFERENCE_MODEL_URI = os.getenv(
     "REFERENCE_MODEL_URI",
     "gs://training_request_bucket/reference_model/model.pkl"
 )
+# The pre-approved demonstration model (copied, never modified).
+DEMO_MODEL_URI = os.getenv("EVERFIT_DEMO_MODEL_URI", REFERENCE_MODEL_URI)
+
+
+def _default_model_store() -> str:
+    if REFERENCE_MODEL_URI.startswith("gs://") and "/" in REFERENCE_MODEL_URI[5:]:
+        return f"gs://{REFERENCE_MODEL_URI[5:].split('/', 1)[0]}/everfit/workspaces"
+    return str(APP_DIR / "artifacts" / "model_store")
+
+
+MODEL_STORE_URI = os.getenv("EVERFIT_MODEL_STORE_URI", "").strip() or _default_model_store()
 
 TRAINING_SERVICE_ACCOUNT = os.getenv(
     "TRAINING_SERVICE_ACCOUNT", "training-runner@ac215-507918.iam.gserviceaccount.com"
@@ -80,31 +86,55 @@ TRAINING_SERVICE_ACCOUNT = os.getenv(
 AGENT_COMMAND = [sys.executable, "-m", "agentic_monitoring.main"]
 AGENT_TIMEOUT_S = int(os.getenv("AGENT_TIMEOUT_SECONDS", "900"))   # 15 minutes
 # Optional: URL of the deployed agent service (agentic_monitoring/app.py, endpoint POST /run).
-# Empty = run the agent as a subprocess next to this file (the default).
 AGENT_URL = os.getenv("AGENT_URL", "").strip().rstrip("/")
-MAX_UPLOAD_MB = 150
+MAX_UPLOAD_MB = int(os.getenv("EVERFIT_MAX_UPLOAD_MB", "150"))
 ALLOWED_EXTENSIONS = (".joblib", ".pkl")
-REGISTRY_PATH = ARTIFACTS_DIR / "registry.json"
+MAX_CONCURRENT_AGENT_RUNS = int(os.getenv("MAX_CONCURRENT_AGENT_RUNS", "3"))
+HEARTBEAT_SECONDS = int(os.getenv("EVERFIT_HEARTBEAT_SECONDS", "30"))
+JOB_STALE_SECONDS = int(os.getenv("EVERFIT_JOB_STALE_SECONDS", "300"))
+# Private local development only: let every signed-in user upload pickle/joblib files.
+LOCAL_DEV_UPLOADS = os.getenv("EVERFIT_LOCAL_DEV_UPLOADS", "0") == "1"
+# Inherited variables the agent must NOT use: it loads the workspace's own values.
+_AGENT_ENV_BLOCKLIST = ("SUPABASE_URL", "SUPABASE_KEY", "SUPABASE_SERVICE_ROLE_KEY",
+                        "REFERENCE_MODEL_URI", "TURBO_SOURCE_INCIDENT_ID")
 
-app = FastAPI(title="Turbo API", version="1.1.0")
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=os.getenv("CORS_ORIGINS", "*").split(","),
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+app = FastAPI(title="EverFit.ai API", version="2.0.0")
+_cors = [o.strip() for o in os.getenv("CORS_ORIGINS", "").split(",") if o.strip()]
+if _cors:
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=_cors,
+        allow_credentials=True,
+        allow_methods=["GET", "POST", "DELETE"],
+        allow_headers=["Content-Type", "X-EverFit-Request", "Authorization"],
+    )
 
-JOBS: dict[str, dict] = {}       # in-memory job tracker
-_jobs_lock = threading.Lock()
-_agent_request_context = threading.local()
+
+@app.exception_handler(RequestValidationError)
+async def _validation_error(request: Request, exc: RequestValidationError):
+    """Like FastAPI's default 422, but never echoes submitted values (they may be keys)."""
+    errors = [{"loc": e.get("loc"), "msg": e.get("msg"), "type": e.get("type")} for e in exc.errors()]
+    return JSONResponse(status_code=422, content={"detail": "Invalid request.", "errors": errors})
 
 
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+def store():
+    return get_store()
+
+
+def _model_store() -> ModelStore:
+    return ModelStore(MODEL_STORE_URI, gcs_client_factory=_reference_model_client)
+
+
+def _ws_dir(workspace_id: str) -> Path:
+    return ARTIFACTS_DIR / "workspaces" / workspace_id
+
+
 # ---------------------------------------------------------------------------
-# Shared GCS bucket (same bucket as the rest of the team)
+# Shared GCS bucket for run artifacts (decisions, human decisions)
 # ---------------------------------------------------------------------------
 GS_BUCKET = os.getenv("GS_BUCKET", "").strip()
 GCS_PREFIX = os.getenv("GCS_PREFIX", "agentic_model_monitor/artifacts").strip("/")
@@ -177,17 +207,11 @@ def gcs_download(sub_prefix: str) -> None:
             blob.download_to_filename(str(target))
 
 
-def gcs_pull_shared_state() -> None:
-    """The production model and the registry live in the bucket; bring the latest copy here."""
-    gcs_download("production_latest/")
-    gcs_download("registry.json")
-
-
 # ---------------------------------------------------------------------------
 # Running the agent
 # ---------------------------------------------------------------------------
-def _decision_files() -> dict[Path, float]:
-    return {p: p.stat().st_mtime for p in ARTIFACTS_DIR.glob("*/agent_decision.json")}
+def _decision_files(workspace_id: str) -> dict[Path, float]:
+    return {p: p.stat().st_mtime for p in _ws_dir(workspace_id).glob("*/agent_decision.json")}
 
 
 def _json_objects_from_end(text: str):
@@ -223,50 +247,49 @@ def _decision_from_text(text: str) -> dict | None:
     return None
 
 
-def _agent_env() -> dict:
-    """Environment for the agent. The agent's main.py reads SUPABASE_SERVICE_ROLE_KEY and
-    GCS_BUCKET_NAME, while this API (and docker-compose) use SUPABASE_KEY and GS_BUCKET:
-    accept both, and never override a value that is already set."""
-    env = os.environ.copy()
-    if env.get("SUPABASE_KEY"):
-        env.setdefault("SUPABASE_SERVICE_ROLE_KEY", env["SUPABASE_KEY"])
+def _agent_env(job: dict) -> dict:
+    """Environment for one agent run. The API's own environment is never modified: this is a
+    copy for the child process. Global Supabase credentials are removed so the agent can only
+    use the workspace connection it loads with EVERFIT_JOB_ID."""
+    env = {k: v for k, v in os.environ.items() if k not in _AGENT_ENV_BLOCKLIST}
     if GS_BUCKET:
         env.setdefault("GCS_BUCKET_NAME", GS_BUCKET)
-    env["TURBO_RUN_MODE"] = getattr(_agent_request_context, "mode", "evaluation")
-    incident = getattr(_agent_request_context, "source_incident_id", None)
-    if incident:
-        env["TURBO_SOURCE_INCIDENT_ID"] = incident
+    env["EVERFIT_JOB_ID"] = job["id"]
+    env["TURBO_RUN_MODE"] = job["kind"]
+    if job.get("source_incident_id"):
+        env["TURBO_SOURCE_INCIDENT_ID"] = job["source_incident_id"]
     return env
 
 
-def _save_decision(result: dict) -> None:
-    """Keep artifacts/<incident_id>/agent_decision.json locally (POST /decisions reads it to find
-    the candidate model) and sync it to the bucket. The agent itself only writes to the bucket."""
+def _save_decision(workspace_id: str, result: dict) -> None:
+    """Keep workspaces/<ws>/<incident_id>/agent_decision.json (POST /decisions reads it)
+    and sync it to the bucket."""
     incident_id = _safe_id(str(result.get("incident_id") or ""))
     if not incident_id:
         return
-    path = ARTIFACTS_DIR / incident_id / "agent_decision.json"
+    path = _ws_dir(workspace_id) / incident_id / "agent_decision.json"
     if not path.exists():
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(result, indent=2), encoding="utf-8")
     gcs_upload([path.parent])
 
 
-def _run_agent_subprocess() -> dict:
+def _run_agent_subprocess(job: dict) -> dict:
     """Run `python -m agentic_monitoring.main` next to this file and collect its decision."""
-    before = _decision_files()
+    workspace_id = job["workspace_id"]
+    before = _decision_files(workspace_id)
     started = time.time()
-    proc = subprocess.run(AGENT_COMMAND, cwd=APP_DIR, env=_agent_env(),
+    proc = subprocess.run(AGENT_COMMAND, cwd=APP_DIR, env=_agent_env(job),
                           capture_output=True, text=True, timeout=AGENT_TIMEOUT_S)
     if proc.returncode != 0:
         tail = (proc.stderr or proc.stdout or "").strip().splitlines()[-5:]
         raise RuntimeError("The agent stopped with an error: " + " | ".join(tail))
 
-    # 1) a decision file written locally during this run
-    written = [p for p, m in _decision_files().items() if m >= started - 1 and before.get(p) != m]
+    # 1) a decision file written locally (in this workspace) during this run
+    written = [p for p, m in _decision_files(workspace_id).items()
+               if m >= started - 1 and before.get(p) != m]
     if written:
         newest = max(written, key=lambda p: p.stat().st_mtime)
-        gcs_upload([newest.parent])    # artifacts/<incident_id>/ (decision + any candidate model)
         return json.loads(newest.read_text(encoding="utf-8"))
     # 2) the decision the agent prints at the end of its output
     result = _decision_from_text(proc.stdout)
@@ -289,12 +312,9 @@ def _agent_service_headers() -> dict:
     return headers
 
 
-def _run_agent_service() -> dict:
+def _run_agent_service(job: dict) -> dict:
     """Ask the deployed agent service (agentic_monitoring/app.py) to do the run: POST {AGENT_URL}/run."""
-    payload = {
-        "mode": getattr(_agent_request_context, "mode", "evaluation"),
-        "source_incident_id": getattr(_agent_request_context, "source_incident_id", None),
-    }
+    payload = {"job_id": job["id"]}
     headers = _agent_service_headers()
     headers["Content-Type"] = "application/json"
     request = urllib.request.Request(f"{AGENT_URL}/run", data=json.dumps(payload).encode(), method="POST", headers=headers)
@@ -317,116 +337,166 @@ def _run_agent_service() -> dict:
     return result
 
 
-def run_agent() -> dict:
-    """Run the monitoring agent once and return its decision (the AgentResponse the dashboard shows).
+def run_agent(job: dict) -> dict:
+    """Run the monitoring agent once for this job and return its decision.
 
     Where the agent runs:
       - AGENT_URL set   -> the deployed agent service (POST /run in agentic_monitoring/app.py)
       - AGENT_URL empty -> `python -m agentic_monitoring.main` as a subprocess next to this file
     """
-    gcs_pull_shared_state()            # the agent must see the team's current production model
-    result = _run_agent_service() if AGENT_URL else _run_agent_subprocess()
-    _save_decision(result)
+    result = _run_agent_service(job) if AGENT_URL else _run_agent_subprocess(job)
+    _save_decision(job["workspace_id"], result)
     return result
 
 
-def _start_job(kind: str, source_incident_id: str | None = None) -> dict:
-    with _jobs_lock:
-        if any(j["status"] == "running" for j in JOBS.values()):
-            raise HTTPException(409, "The agent is already working. Wait for it to finish.")
-        job_id = uuid.uuid4().hex[:12]
-        JOBS[job_id] = {"job_id": job_id, "kind": kind, "status": "running", "started_at": _now()}
+def _run_job(job_id: str) -> None:
+    """Background thread: run the agent, keep the heartbeat fresh, record the outcome."""
+    db = store()
+    job = db.get_job_unscoped(job_id)
+    if job is None:
+        return
+    db.mark_job_running(job_id)
+    stop = threading.Event()
 
-    def work():
-        _agent_request_context.mode = kind
-        _agent_request_context.source_incident_id = source_incident_id
-        try:
-            JOBS[job_id].update(status="done", result=run_agent(), finished_at=_now())
-        except subprocess.TimeoutExpired:
-            JOBS[job_id].update(status="error", error=f"The agent took more than {AGENT_TIMEOUT_S} s.",
-                                finished_at=_now())
-        except Exception as e:
-                logger.exception("Agent job %s failed", job_id)
+    def beat():
+        while not stop.wait(HEARTBEAT_SECONDS):
+            try:
+                db.heartbeat(job_id)
+            except Exception:  # noqa: BLE001 - a missed heartbeat must not kill the run
+                logger.warning("Heartbeat failed for job %s", job_id)
 
-                JOBS[job_id].update(
-                        status="error",
-                        error=str(e),
-                        finished_at=_now()
-                    )
+    threading.Thread(target=beat, daemon=True).start()
+    try:
+        db.finish_job(job_id, status="done", result=run_agent(job))
+    except subprocess.TimeoutExpired:
+        db.finish_job(job_id, status="error", error=f"The agent took more than {AGENT_TIMEOUT_S} s.")
+    except Exception as e:  # noqa: BLE001
+        logger.exception("Agent job %s failed", job_id)
+        db.finish_job(job_id, status="error", error=str(e)[:2000])
+    finally:
+        stop.set()
 
-    threading.Thread(target=work, daemon=True).start()
-    return {"job_id": job_id}
+
+def _start_job(user: dict, kind: str, source_incident_id: str | None = None) -> dict:
+    workspace = _require_ready_workspace(user)
+    try:
+        job = store().create_job(
+            workspace["id"], kind,
+            max_global_active=MAX_CONCURRENT_AGENT_RUNS,
+            stale_after_seconds=JOB_STALE_SECONDS,
+            source_incident_id=source_incident_id,
+            model_version_id=workspace["production_model_id"],
+        )
+    except JobAdmissionError as e:
+        raise HTTPException(409, str(e)) from None
+    store().add_event(workspace["id"], f"{kind}_started", {"job_id": job["id"]})
+    threading.Thread(target=_run_job, args=(job["id"],), daemon=True).start()
+    return {"job_id": job["id"]}
 
 
 # ---------------------------------------------------------------------------
-# Registry: which model is in production, and every decision taken
+# Workspace helpers
 # ---------------------------------------------------------------------------
-def _registry() -> dict:
-    if REGISTRY_PATH.exists():
-        return json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
-    return {"production_model_version": "production_latest", "history": []}
-
-
-def _save_registry(reg: dict) -> None:
-    REGISTRY_PATH.parent.mkdir(parents=True, exist_ok=True)
-    tmp = REGISTRY_PATH.with_suffix(".tmp")
-    tmp.write_text(json.dumps(reg, indent=2), encoding="utf-8")
-    tmp.replace(REGISTRY_PATH)
-
-
-def _backup_baseline() -> None:
-    if BASELINE_PATH.exists():
-        shutil.copy2(BASELINE_PATH, BASELINE_PATH.with_name(f"previous_{datetime.now():%Y%m%d%H%M%S}.joblib"))
-
-
 def _safe_id(value: str | None) -> str | None:
-    if value and all(c.isalnum() or c in "-_" for c in value):
+    if value and len(value) <= 64 and all(c.isalnum() or c in "-_" for c in value):
         return value
     return None
 
+
+def _workspace(user: dict) -> dict:
+    workspace = store().get_workspace(user["id"])
+    if workspace is None:
+        raise HTTPException(403, "No workspace for this account.")
+    return workspace
+
+
+def _require_connection(workspace: dict) -> None:
+    if not workspace.get("db_key_ciphertext"):
+        raise HTTPException(409, "Connect your database first.")
+
+
+def _require_ready_workspace(user: dict) -> dict:
+    workspace = _workspace(user)
+    _require_connection(workspace)
+    if not workspace.get("production_model_id"):
+        raise HTTPException(409, "Choose or upload a reference model first.")
+    return workspace
+
+
+def _require_idle(workspace: dict, action: str) -> None:
+    if store().active_job(workspace["id"]):
+        raise HTTPException(409, f"Cannot {action} while an evaluation or experiment is running.")
+
+
+def _iso(value) -> str | None:
+    return value.isoformat() if isinstance(value, datetime) else value
+
+
+def _connection_view(workspace: dict) -> dict | None:
+    if not workspace.get("db_key_ciphertext"):
+        return None
+    return {
+        "host": (workspace.get("db_url") or "").removeprefix("https://"),
+        "table": workspace.get("db_table"),
+        "key_fingerprint": workspace.get("db_key_fingerprint"),
+        "key_kind": workspace.get("db_key_kind"),
+        "privileged_key": is_privileged_key(workspace.get("db_key_kind") or ""),
+        "rows_checked": workspace.get("db_rows_checked"),
+        "connected_at": _iso(workspace.get("db_connected_at")),
+    }
+
+
+def _model_view(model: dict | None, production_id: str | None = None) -> dict | None:
+    if model is None:
+        return None
+    return {
+        "model_version": model["id"],
+        "role": model["role"],
+        "source": model["source"],
+        "filename": model.get("filename"),
+        "created_at": _iso(model.get("created_at")),
+        "is_production": model["id"] == production_id,
+    }
+
+
+def _workspace_view(workspace: dict) -> dict:
+    db = store()
+    active = db.active_job(workspace["id"])
+    production = db.get_model_version(workspace["id"], workspace.get("production_model_id"))
+    return {
+        "connection": _connection_view(workspace),
+        "production_model": _model_view(production, workspace.get("production_model_id")),
+        "active_job": {"job_id": active["id"], "kind": active["kind"]} if active else None,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Reference-model storage client (models live in the training bucket by default)
+# ---------------------------------------------------------------------------
 def _reference_model_client():
+    import google.auth
+    from google.auth import impersonated_credentials
+    from google.cloud import storage
+
     source_credentials, _ = google.auth.default(
         scopes=["https://www.googleapis.com/auth/cloud-platform"]
     )
-
-    if os.getenv("TURBO_USE_ADC_DIRECT", "0") == "1" or os.getenv("K_SERVICE"):
-        return storage.Client(
-            project=os.getenv("GOOGLE_CLOUD_PROJECT", "ac215-507918"),
-            credentials=source_credentials,
-        )
+    project = os.getenv("GOOGLE_CLOUD_PROJECT", "ac215-507918")
+    if (os.getenv("TURBO_USE_ADC_DIRECT", "0") == "1" or os.getenv("K_SERVICE")
+            or os.getenv("CLOUD_RUN_JOB")):
+        return storage.Client(project=project, credentials=source_credentials)
 
     credentials = impersonated_credentials.Credentials(
         source_credentials=source_credentials,
         target_principal=TRAINING_SERVICE_ACCOUNT,
-        target_scopes=[
-            "https://www.googleapis.com/auth/cloud-platform"
-        ],
-        lifetime=3600
+        target_scopes=["https://www.googleapis.com/auth/cloud-platform"],
+        lifetime=3600,
     )
+    return storage.Client(project=project, credentials=credentials)
 
-    return storage.Client(
-        project=os.getenv("GOOGLE_CLOUD_PROJECT", "ac215-507918"),
-        credentials=credentials
-    )
-
-
-def _upload_reference_model(data: bytes) -> str:
-    if not REFERENCE_MODEL_URI.startswith("gs://") or "/" not in REFERENCE_MODEL_URI[5:]:
-        raise ValueError("REFERENCE_MODEL_URI must be gs://bucket/path")
-    bucket_name, blob_name = REFERENCE_MODEL_URI[5:].split("/", 1)
-
-    client = _reference_model_client()
-    blob = client.bucket(bucket_name).blob(blob_name)
-
-    blob.upload_from_string(
-        data,
-        content_type="application/octet-stream"
-    )
-
-    return REFERENCE_MODEL_URI
 
 # ---------------------------------------------------------------------------
-# Endpoints
+# Public endpoints
 # ---------------------------------------------------------------------------
 @app.get("/health")
 def health():
@@ -436,107 +506,175 @@ def health():
 @app.get("/ready")
 def ready():
     """Non-secret setup summary. Does not authenticate or call paid/cloud APIs."""
+    settings = auth.auth_settings()
     flags = {
-        "supabase": bool(os.getenv("SUPABASE_URL") and (os.getenv("SUPABASE_SERVICE_ROLE_KEY") or os.getenv("SUPABASE_KEY"))),
+        "app_database": bool(os.getenv("EVERFIT_DATABASE_URL")),
+        "session_secret": len(settings.session_secret) >= 32,
+        "encryption_key": bool(os.getenv("EVERFIT_ENCRYPTION_KEY")),
         "openai": bool(os.getenv("OPENAI_API_KEY")),
         "wandb": bool(os.getenv("WANDB_API_KEY")),
-        "reference_model_uri": REFERENCE_MODEL_URI.startswith("gs://"),
-        "google_credentials_file": bool(os.getenv("GOOGLE_APPLICATION_CREDENTIALS") and Path(os.environ["GOOGLE_APPLICATION_CREDENTIALS"]).is_file()),
+        "model_store": bool(MODEL_STORE_URI),
+        "demo_model": bool(DEMO_MODEL_URI),
     }
-    return {"configured": all(flags.values()), "checks": flags, "note": "Credentials and cloud permissions are not verified by this endpoint."}
+    return {"configured": all(flags.values()), "checks": flags,
+            "note": "Credentials and cloud permissions are not verified by this endpoint."}
 
 
-# @app.post("/models/upload")
-# async def upload_model(file: UploadFile = File(...)):
-#     """The user's model becomes the production baseline the agent compares against."""
-#     if not file.filename or not file.filename.lower().endswith(ALLOWED_EXTENSIONS):
-#         raise HTTPException(400, "Upload a .joblib or .pkl model file.")
-#     data = await file.read()
-#     if len(data) > MAX_UPLOAD_MB * 1024 * 1024:
-#         raise HTTPException(413, f"File larger than {MAX_UPLOAD_MB} MB.")
-#     gcs_pull_shared_state()            # start from the team's latest registry
-#     BASELINE_PATH.parent.mkdir(parents=True, exist_ok=True)
-#     _backup_baseline()
-#     BASELINE_PATH.write_bytes(data)
-#     reg = _registry()
-#     reg["production_model_version"] = "production_latest"
-#     reg["history"].append({"event": "upload", "file": file.filename, "at": _now()})
-#     _save_registry(reg)
-#     gcs_upload([BASELINE_PATH.parent, REGISTRY_PATH])
-#     uri = f"gs://{GS_BUCKET}/{_blob_name(BASELINE_PATH)}" if GS_BUCKET else str(BASELINE_PATH)
-#     return {"model_version": "production_latest", "model_uri": uri}
+# ---------------------------------------------------------------------------
+# Sign-in
+# ---------------------------------------------------------------------------
+class LoginRequest(BaseModel):
+    email: str = Field(max_length=320)
+    password: str = Field(max_length=256)
+
+
+def _user_view(user: dict) -> dict:
+    return {"email": user["email"], "trusted_presenter": bool(user["trusted_presenter"]),
+            "can_upload_models": bool(user["trusted_presenter"]) or LOCAL_DEV_UPLOADS}
+
+
+@app.post("/auth/login")
+def login(body: LoginRequest, request: Request, response: Response):
+    user, token = auth.authenticate(body.email, body.password, request)
+    settings = auth.auth_settings()
+    response.set_cookie(auth.COOKIE_NAME, token, max_age=settings.session_seconds, httponly=True,
+                        secure=settings.cookie_secure, samesite="strict", path="/")
+    store().add_event(user["id"], "login", {})
+    return {"user": _user_view(user), "workspace": _workspace_view(_workspace(user))}
+
+
+@app.post("/auth/logout")
+def logout(response: Response):
+    settings = auth.auth_settings()
+    response.delete_cookie(auth.COOKIE_NAME, path="/", secure=settings.cookie_secure,
+                           httponly=True, samesite="strict")
+    return {"signed_out": True}
+
+
+@app.get("/auth/me")
+def me(user: dict = Depends(auth.current_user)):
+    return {"user": _user_view(user), "workspace": _workspace_view(_workspace(user))}
+
+
+# ---------------------------------------------------------------------------
+# Database connection
+# ---------------------------------------------------------------------------
+class ConnectionRequest(BaseModel):
+    url: str = Field(max_length=200)
+    key: str = Field(max_length=4096)
+    table: str | None = Field(default=None, max_length=63)
+
+
+@app.get("/connection")
+def get_connection(user: dict = Depends(auth.current_user)):
+    return {"connection": _connection_view(_workspace(user))}
+
+
+@app.post("/connection")
+def connect_database(body: ConnectionRequest, user: dict = Depends(auth.current_user)):
+    """Validate first; only a fully valid connection replaces the previous one."""
+    workspace = _workspace(user)
+    _require_idle(workspace, "change the database connection")
+    try:
+        report = probe_connection(body.url, body.key, body.table)
+    except ConnectionValidationError as e:
+        raise HTTPException(400, str(e)) from None
+    try:
+        ciphertext = encrypt_secret(body.key.strip(), os.getenv("EVERFIT_ENCRYPTION_KEY", ""))
+    except ConfigurationError:
+        logger.error("EVERFIT_ENCRYPTION_KEY is missing or invalid; cannot store connections")
+        raise HTTPException(503, "The server cannot store connections right now.") from None
+    db = store()
+    db.set_connection(workspace["id"], url=report.url, table=report.table,
+                      key_ciphertext=ciphertext, key_fingerprint=report.key_fingerprint,
+                      key_kind=report.key_kind, rows_checked=report.rows_checked)
+    db.add_event(workspace["id"], "db_connected", {
+        "host": report.host, "table": report.table, "key_fingerprint": report.key_fingerprint,
+        "key_kind": report.key_kind, "rows_checked": report.rows_checked})
+    return {"connection": _connection_view(db.get_workspace(workspace["id"])),
+            "warnings": report.warnings}
+
+
+@app.delete("/connection")
+def disconnect_database(user: dict = Depends(auth.current_user)):
+    workspace = _workspace(user)
+    _require_idle(workspace, "disconnect the database")
+    store().clear_connection(workspace["id"])
+    store().add_event(workspace["id"], "db_disconnected", {})
+    return {"connection": None}
+
+
+# ---------------------------------------------------------------------------
+# Reference models
+# ---------------------------------------------------------------------------
+def _register_model(workspace: dict, *, uri: str, source: str, filename: str | None,
+                    sha: str | None, model_id: str) -> dict:
+    db = store()
+    model = db.add_model_version(workspace["id"], model_id=model_id, role="original_production",
+                                 source=source, uri=uri, filename=filename, sha256=sha,
+                                 parent_id=workspace.get("production_model_id"))
+    db.set_production_model(workspace["id"], model["id"])
+    db.add_event(workspace["id"], "reference_model_set",
+                 {"model_version": model["id"], "source": source, "filename": filename})
+    return {"model_version": model["id"], "model_uri": uri, "source": source, "filename": filename}
+
+
+@app.post("/models/demo")
+def use_demo_model(user: dict = Depends(auth.current_user)):
+    """Copy the pre-approved demo reference model into the workspace (never deserialized here)."""
+    workspace = _workspace(user)
+    _require_connection(workspace)
+    _require_idle(workspace, "change the reference model")
+    model_id = str(uuid.uuid4())
+    try:
+        uri = _model_store().copy_from(workspace["id"], model_id, DEMO_MODEL_URI)
+    except Exception:  # noqa: BLE001
+        logger.exception("Demo model copy failed")
+        raise HTTPException(500, "The demo model could not be prepared.") from None
+    return _register_model(workspace, uri=uri, source="demo",
+                           filename=Path(DEMO_MODEL_URI).name, sha=None, model_id=model_id)
 
 
 @app.post("/models/upload")
-async def upload_model(file: UploadFile = File(...)):
-    """Replace the active reference model in GCS."""
-
-    if not file.filename or not file.filename.lower().endswith(
-        ALLOWED_EXTENSIONS
-    ):
-        raise HTTPException(
-            400,
-            "Upload a .joblib or .pkl model file."
-        )
-
-    data = await file.read()
-
+async def upload_model(file: UploadFile = File(...), user: dict = Depends(auth.current_user)):
+    """Trusted presenters only: store a .pkl/.joblib as a new workspace model version.
+    The backend stores bytes only; it never unpickles uploaded files."""
+    if not (user["trusted_presenter"] or LOCAL_DEV_UPLOADS):
+        raise HTTPException(403, "Model uploads are limited to trusted presenters. Use the demo model.")
+    workspace = _workspace(user)
+    _require_connection(workspace)
+    if not file.filename or not file.filename.lower().endswith(ALLOWED_EXTENSIONS):
+        raise HTTPException(400, "Upload a .joblib or .pkl model file.")
+    data = await file.read(MAX_UPLOAD_MB * 1024 * 1024 + 1)
     if not data:
         raise HTTPException(400, "Model file is empty.")
-
     if len(data) > MAX_UPLOAD_MB * 1024 * 1024:
-        raise HTTPException(
-            413,
-            f"File larger than {MAX_UPLOAD_MB} MB."
-        )
-
-    with _jobs_lock:
-
-        if any(j["status"] == "running" for j in JOBS.values()):
-            raise HTTPException(
-                409,
-                "Cannot replace reference model during evaluation."
-            )
-
-        try:
-            uri = _upload_reference_model(data)
-
-        except Exception as e:
-            logger.exception("Reference model upload failed")
-
-            raise HTTPException(
-                500,
-                "Failed to upload reference model to GCS."
-            ) from e
-
-        BASELINE_PATH.parent.mkdir(parents=True, exist_ok=True)
-        _backup_baseline()
-        BASELINE_PATH.write_bytes(data)
-
-        reg = _registry()
-
-        reg["production_model_version"] = "production_latest"
-
-        reg["history"].append({
-            "event": "upload",
-            "file": file.filename,
-            "model_uri": uri,
-            "at": _now()
-        })
-
-        _save_registry(reg)
-
-    return {
-        "model_version": "production_latest",
-        "model_uri": uri
-    }
+        raise HTTPException(413, f"File larger than {MAX_UPLOAD_MB} MB.")
+    _require_idle(workspace, "replace the reference model")
+    model_id = str(uuid.uuid4())
+    try:
+        uri = _model_store().put_bytes(workspace["id"], model_id, model_extension(file.filename), data)
+    except Exception:  # noqa: BLE001
+        logger.exception("Reference model upload failed")
+        raise HTTPException(500, "Failed to store the reference model.") from None
+    return _register_model(workspace, uri=uri, source="upload", filename=Path(file.filename).name,
+                           sha=sha256_hex(data), model_id=model_id)
 
 
+@app.get("/models")
+def list_models(user: dict = Depends(auth.current_user)):
+    workspace = _workspace(user)
+    production = workspace.get("production_model_id")
+    return {"models": [_model_view(m, production) for m in store().list_model_versions(workspace["id"])]}
 
+
+# ---------------------------------------------------------------------------
+# Evaluations, experiments, jobs
+# ---------------------------------------------------------------------------
 @app.post("/evaluations")
-def start_evaluation():
-    """Button: upload finished -> evaluate. Runs the agent."""
-    return _start_job("evaluation")
+def start_evaluation(user: dict = Depends(auth.current_user)):
+    """Runs the agent on the workspace's data and reference model."""
+    return _start_job(user, "evaluation")
 
 
 class ExperimentRequest(BaseModel):
@@ -544,70 +682,59 @@ class ExperimentRequest(BaseModel):
 
 
 @app.post("/experiments")
-def start_experiment(request: ExperimentRequest | None = None):
+def start_experiment(request: ExperimentRequest | None = None, user: dict = Depends(auth.current_user)):
     """User explicitly requests an experiment; pass that intent to the agent."""
     incident = request.incident_id if request else None
     if incident and not _safe_id(incident):
         raise HTTPException(400, "Invalid incident_id")
-    return _start_job("experiment", source_incident_id=incident)
+    if incident and not store().job_has_incident(user["id"], incident):
+        raise HTTPException(404, "Unknown incident.")
+    return _start_job(user, "experiment", source_incident_id=incident)
 
 
 @app.get("/jobs/{job_id}")
-def job_status(job_id: str):
-    job = JOBS.get(job_id)
+def job_status(job_id: str, user: dict = Depends(auth.current_user)):
+    job = store().get_job(user["id"], job_id) if _safe_id(job_id) else None
     if job is None:
         raise HTTPException(404, "Unknown job.")
-    return job
+    status = "running" if job["status"] in ("queued", "running") else job["status"]
+    body = {"job_id": job["id"], "kind": job["kind"], "status": status,
+            "started_at": _iso(job.get("started_at") or job.get("created_at")),
+            "finished_at": _iso(job.get("finished_at"))}
+    if status == "done":
+        body["result"] = job.get("result")
+    if status == "error":
+        body["error"] = job.get("error") or "The agent run failed."
+    return body
 
 
+# ---------------------------------------------------------------------------
+# Human decision (approve / reject)
+# ---------------------------------------------------------------------------
 class DecisionRequest(BaseModel):
     decision: str                    # "approve" | "reject"
-    incident_id: str | None = None   # optional: used to find the candidate model
+    incident_id: str | None = None   # used to find the candidate model
     experiment_id: str | None = None
 
 
-def _find_key(obj, key: str):
-    """First value of `key` anywhere inside a nested dict/list."""
-    if isinstance(obj, dict):
-        if obj.get(key):
-            return obj[key]
-        obj = list(obj.values())
-    if isinstance(obj, list):
-        for v in obj:
-            found = _find_key(v, key)
-            if found:
-                return found
-    return None
-
-
-def _fetch_trained_model(incident_id: str, experiment_id: str, dest: Path) -> None:
-    """If the experiment was trained by the training job, its model is in GCS at
-    `model_gcs_uri` (reported in the agent's decision). Download it to `dest`."""
-    decision_file = ARTIFACTS_DIR / incident_id / "agent_decision.json"
-    if not decision_file.exists():
-        return
-    decision = json.loads(decision_file.read_text(encoding="utf-8"))
-    exp = next((e for e in decision.get("experiments", []) if e.get("experiment_id") == experiment_id), None)
-    uri = (exp.get("artifact_ref")
-                or _find_key(exp, "model_gcs_uri")
-     ) if exp else None
-    if not (isinstance(uri, str) and uri.startswith("gs://")):
-        return
-    from google.cloud import storage
-    bucket_name, blob_name = uri[5:].split("/", 1)
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    _reference_model_client().bucket(bucket_name).blob(blob_name).download_to_filename(str(dest))
-
-
-def _verified_candidate(incident_id: str, experiment_id: str) -> dict:
-    """Reject promotion without recorded, comparable evaluation evidence."""
-    path = ARTIFACTS_DIR / incident_id / "agent_decision.json"
+def _decision_record(workspace_id: str, incident_id: str) -> dict | None:
+    path = _ws_dir(workspace_id) / incident_id / "agent_decision.json"
     if not path.is_file():
-        raise HTTPException(409, "Experiment evidence is missing. Run and evaluate an experiment first.")
+        gcs_download(f"workspaces/{workspace_id}/{incident_id}/")   # e.g. after a restart
+    if not path.is_file():
+        return None
     try:
-        record = json.loads(path.read_text(encoding="utf-8"))
-    except (ValueError, OSError) as exc:
-        raise HTTPException(409, "Experiment evidence cannot be read.") from exc
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (ValueError, OSError):
+        return {}
+
+
+def _verified_candidate(record: dict | None, experiment_id: str) -> dict:
+    """Reject promotion without recorded, comparable evaluation evidence."""
+    if record is None:
+        raise HTTPException(409, "Experiment evidence is missing. Run and evaluate an experiment first.")
+    if not record:
+        raise HTTPException(409, "Experiment evidence cannot be read.")
     experiment = next(
         (e for e in record.get("experiments", [])
          if isinstance(e, dict) and e.get("experiment_id") == experiment_id),
@@ -630,45 +757,71 @@ def _verified_candidate(incident_id: str, experiment_id: str) -> dict:
     return experiment
 
 
+def _promote_candidate(workspace: dict, incident_id: str, experiment_id: str,
+                       experiment: dict) -> dict:
+    """Create a new workspace model version from the candidate and point production at it.
+    Earlier versions (including the original reference model) are kept for rollback."""
+    models = _model_store()
+    model_id = str(uuid.uuid4())
+    local = _ws_dir(workspace["id"]) / incident_id / experiment_id / "training_result.joblib"
+    if local.is_file():
+        data = local.read_bytes()
+        uri, sha = models.put_bytes(workspace["id"], model_id, ".joblib", data), sha256_hex(data)
+    else:
+        source = experiment["artifact_ref"]
+        try:
+            model_extension(source)
+            uri, sha = models.copy_from(workspace["id"], model_id, source), None
+        except ModelStoreError:
+            data = models.read_bytes(source)
+            uri, sha = models.put_bytes(workspace["id"], model_id, ".joblib", data), sha256_hex(data)
+    db = store()
+    model = db.add_model_version(
+        workspace["id"], model_id=model_id, role="candidate", source="promotion", uri=uri,
+        sha256=sha, parent_id=workspace.get("production_model_id"),
+        details={"incident_id": incident_id, "experiment_id": experiment_id,
+                 "artifact_ref": experiment["artifact_ref"]})
+    db.set_production_model(workspace["id"], model["id"])
+    return model
+
+
 @app.post("/decisions")
-def save_decision(req: DecisionRequest):
-    """Human approval. Only an approval can replace the production model."""
+def save_decision(req: DecisionRequest, user: dict = Depends(auth.current_user)):
+    """Human approval. Only an explicit approval can replace the workspace's production model."""
     if req.decision not in ("approve", "reject"):
         raise HTTPException(400, "decision must be 'approve' or 'reject'.")
+    workspace = _workspace(user)
     incident_id, experiment_id = _safe_id(req.incident_id), _safe_id(req.experiment_id)
-    gcs_pull_shared_state()
-    if incident_id:
-        gcs_download(f"{incident_id}/")   # the candidate may only be in the bucket (e.g. after a restart)
-    reg = _registry()
-    promoted = False
+    if req.incident_id and not incident_id:
+        raise HTTPException(400, "Invalid incident_id")
+    if req.decision == "approve" and (not incident_id or not experiment_id):
+        raise HTTPException(400, "Approval requires incident_id and experiment_id.")
 
+    record = _decision_record(workspace["id"], incident_id) if incident_id else None
+    if incident_id and record is None and not store().job_has_incident(workspace["id"], incident_id):
+        if req.decision == "approve":
+            raise HTTPException(409, "Experiment evidence is missing. Run and evaluate an experiment first.")
+        raise HTTPException(404, "Unknown incident.")
+
+    promoted = False
+    production_id = workspace.get("production_model_id")
     if req.decision == "approve":
-        if not incident_id or not experiment_id:
-            raise HTTPException(400, "Approval requires incident_id and experiment_id.")
-        _verified_candidate(incident_id, experiment_id)
-        candidate = ARTIFACTS_DIR / incident_id / experiment_id / "training_result.joblib"
-        if not candidate.exists():
-            _fetch_trained_model(incident_id, experiment_id, candidate)   # trained by the training job
-        if candidate.exists():
-            # The monitoring agent reads REFERENCE_MODEL_URI, not the local artifacts path.
-            # Update the real reference model BEFORE recording successful promotion.
-            _upload_reference_model(candidate.read_bytes())
-            BASELINE_PATH.parent.mkdir(parents=True, exist_ok=True)
-            _backup_baseline()
-            shutil.copy2(candidate, BASELINE_PATH)
-            reg["production_model_version"] = f"{incident_id}/{experiment_id}"
-            promoted = True
+        _require_idle(workspace, "change the production model")
+        experiment = _verified_candidate(record, experiment_id)
+        try:
+            production_id = _promote_candidate(workspace, incident_id, experiment_id, experiment)["id"]
+        except Exception:  # noqa: BLE001
+            logger.exception("Promotion failed")
+            raise HTTPException(500, "The candidate model could not be promoted.") from None
+        promoted = True
 
     entry = {"event": req.decision, "incident_id": incident_id, "experiment_id": experiment_id,
-             "model_promoted": promoted, "at": _now()}
-    reg["history"].append(entry)
-    _save_registry(reg)
-    to_upload = [REGISTRY_PATH] + ([BASELINE_PATH.parent] if promoted else [])
+             "model_promoted": promoted, "production_model_version": production_id, "at": _now()}
+    store().add_event(workspace["id"], f"decision_{req.decision}", entry)
     if incident_id:
-        out_dir = ARTIFACTS_DIR / incident_id
+        out_dir = _ws_dir(workspace["id"]) / incident_id
         out_dir.mkdir(parents=True, exist_ok=True)
         (out_dir / "human_decision.json").write_text(json.dumps(entry, indent=2), encoding="utf-8")
-        to_upload.append(out_dir / "human_decision.json")
-    gcs_upload(to_upload)
-    return {"production_model_version": reg["production_model_version"],
-            "decision": req.decision, "model_promoted": promoted}
+        gcs_upload([out_dir / "human_decision.json"])
+    return {"production_model_version": production_id, "decision": req.decision,
+            "model_promoted": promoted}

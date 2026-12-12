@@ -1,52 +1,78 @@
-"""API tests: POST /decisions (the human approve / reject step)."""
+"""Integration tests for the human approve / reject step (POST /decisions)."""
+
 import json
-import turbo_api
+from pathlib import Path
+
+import pytest
 
 
-def _make_candidate(incident="inc1", experiment="exp1", content=b"candidate model"):
-    """Create a candidate model file, like the agent would after an experiment."""
-    path = turbo_api.ARTIFACTS_DIR / incident / experiment / "training_result.joblib"
+def _ws(env, email="alice@example.edu"):
+    return env.store.get_user_by_email(email)["id"]
+
+
+def make_candidate(env, incident="inc1", experiment="exp1", content=b"candidate model", email="alice@example.edu"):
+    path = env.turbo_api._ws_dir(_ws(env, email)) / incident / experiment / "training_result.joblib"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(content)
-    decision = path.parents[1] / "agent_decision.json"
-    decision.write_text(json.dumps({"experiments": [{
+
+
+def make_verified_evidence(env, incident="inc1", experiment="exp1", email="alice@example.edu", baseline=10.0):
+    """Record a completed baseline/candidate comparison for a test candidate."""
+    path = env.turbo_api._ws_dir(_ws(env, email)) / incident / "agent_decision.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"incident_id": incident, "experiments": [{
         "experiment_id": experiment,
-        "artifact_ref": "gs://example-bucket/training/candidate.joblib",
-        "metric_comparison": [{"metric": "rmse", "baseline": 10.0, "candidate": 9.0}],
+        "artifact_ref": "gs://test-bucket/candidate.joblib",
+        "metric_comparison": [{"metric": "rmse", "baseline": baseline, "candidate": 9.0}],
     }]}), encoding="utf-8")
 
 
+def production(client):
+    return client.get("/auth/me").json()["workspace"]["production_model"]
+
+
+@pytest.mark.integration
 def test_invalid_decision_is_rejected(client):
     response = client.post("/decisions", json={"decision": "maybe"})
 
     assert response.status_code == 400
 
 
-def test_reject_does_not_replace_production_model(client):
-    turbo_api.BASELINE_PATH.parent.mkdir(parents=True, exist_ok=True)
-    turbo_api.BASELINE_PATH.write_bytes(b"current production model")
-    _make_candidate()
+@pytest.mark.integration
+def test_reject_does_not_replace_production_model(everfit_env, client):
+    before = production(client)
+    make_candidate(everfit_env)
+    make_verified_evidence(everfit_env)
+    body = {"decision": "reject", "incident_id": "inc1", "experiment_id": "exp1"}
 
-    response = client.post("/decisions", json={"decision": "reject", "incident_id": "inc1", "experiment_id": "exp1"})
+    response = client.post("/decisions", json=body)
 
     assert response.status_code == 200
     assert response.json()["model_promoted"] is False
-    assert turbo_api.BASELINE_PATH.read_bytes() == b"current production model"   # unchanged
+    assert production(client) == before
 
 
-def test_approve_replaces_production_model(client):
-    turbo_api.BASELINE_PATH.parent.mkdir(parents=True, exist_ok=True)
-    turbo_api.BASELINE_PATH.write_bytes(b"current production model")
-    _make_candidate(content=b"better candidate model")
+@pytest.mark.integration
+def test_approve_creates_a_new_production_version_and_keeps_the_original(everfit_env, client):
+    original = production(client)
+    make_candidate(everfit_env, content=b"better candidate model")
+    make_verified_evidence(everfit_env)
+    body = {"decision": "approve", "incident_id": "inc1", "experiment_id": "exp1"}
 
-    response = client.post("/decisions", json={"decision": "approve", "incident_id": "inc1", "experiment_id": "exp1"})
+    response = client.post("/decisions", json=body)
 
     assert response.status_code == 200
     assert response.json()["model_promoted"] is True
-    assert response.json()["production_model_version"] == "inc1/exp1"
-    assert turbo_api.BASELINE_PATH.read_bytes() == b"better candidate model"     # replaced
+    now = production(client)
+    assert now["model_version"] == response.json()["production_model_version"] != original["model_version"]
+    assert now["source"] == "promotion"
+    models = {m["model_version"]: m for m in client.get("/models").json()["models"]}
+    assert original["model_version"] in models                       # kept for rollback
+    stored = everfit_env.store.get_model_version(_ws(everfit_env), now["model_version"])
+    assert Path(stored["uri"]).read_bytes() == b"better candidate model"
 
 
+@pytest.mark.integration
 def test_approve_without_candidate_is_blocked(client):
     body = {"decision": "approve", "incident_id": "inc1", "experiment_id": "missing"}
 
@@ -56,26 +82,35 @@ def test_approve_without_candidate_is_blocked(client):
     assert "evidence" in response.json()["detail"].lower()
 
 
-def test_approval_without_comparison_is_blocked(client):
-    _make_candidate(incident="inc_bad", experiment="exp_bad")
-    evidence = turbo_api.ARTIFACTS_DIR / "inc_bad" / "agent_decision.json"
-    content = json.loads(evidence.read_text(encoding="utf-8"))
-    content["experiments"][0]["metric_comparison"] = []
-    evidence.write_text(json.dumps(content), encoding="utf-8")
-    response = client.post("/decisions", json={
-        "decision": "approve", "incident_id": "inc_bad", "experiment_id": "exp_bad"
-    })
+@pytest.mark.integration
+def test_approve_with_incomplete_comparison_is_blocked(everfit_env, client):
+    make_candidate(everfit_env)
+    make_verified_evidence(everfit_env, baseline=None)
+
+    response = client.post("/decisions", json={"decision": "approve", "incident_id": "inc1", "experiment_id": "exp1"})
+
     assert response.status_code == 409
-    assert "comparison" in response.json()["detail"].lower()
+    assert "incomplete" in response.json()["detail"]
 
 
-def test_approval_without_artifact_is_blocked(client):
-    _make_candidate(incident="inc_art", experiment="exp_art")
-    evidence = turbo_api.ARTIFACTS_DIR / "inc_art" / "agent_decision.json"
-    content = json.loads(evidence.read_text(encoding="utf-8"))
-    content["experiments"][0]["artifact_ref"] = None
-    evidence.write_text(json.dumps(content), encoding="utf-8")
-    response = client.post("/decisions", json={
-        "decision": "approve", "incident_id": "inc_art", "experiment_id": "exp_art"
-    })
-    assert response.status_code == 409
+@pytest.mark.integration
+def test_approve_requires_ids(client):
+    assert client.post("/decisions", json={"decision": "approve"}).status_code == 400
+
+
+@pytest.mark.integration
+def test_reject_for_an_unknown_incident_is_not_found(client):
+    assert client.post("/decisions", json={"decision": "reject", "incident_id": "nope"}).status_code == 404
+
+
+@pytest.mark.integration
+def test_a_user_cannot_promote_another_users_candidate(everfit_env, client):
+    make_candidate(everfit_env)
+    make_verified_evidence(everfit_env)
+    bob = everfit_env.client("bob@example.edu")
+    bob_model = production(bob)
+
+    response = bob.post("/decisions", json={"decision": "approve", "incident_id": "inc1", "experiment_id": "exp1"})
+
+    assert response.status_code == 409          # alice's evidence is invisible to bob
+    assert production(bob) == bob_model

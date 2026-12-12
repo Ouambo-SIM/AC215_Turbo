@@ -124,10 +124,9 @@ test.describe("error states", () => {
   test("tells the user when the server cannot be reached", async ({ page }) => {
     await installFakeApi(page, { serverDown: true });
     await page.goto("/index.html");
-    await uploadModel(page);
 
-    await expect(page.locator("#toastWrap")).toContainText("reach the Turbo server");
-    await expect(page.locator("#emptyState")).toBeVisible();
+    await expect(page.locator("#loginScreen")).toBeVisible();
+    await expect(page.locator("#loginError")).toContainText("reach the EverFit.ai server");
   });
 
   test("disables Approve when the experiment did not produce a model", async ({ page }) => {

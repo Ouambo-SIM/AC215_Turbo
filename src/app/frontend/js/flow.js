@@ -1,14 +1,19 @@
 // The user flow: evaluate a model, run an experiment, approve or reject. Wires the buttons.
 
-async function runEvaluation(file) {
+// source: {file: File} to upload a trusted model, or {demo: true} for the pre-approved demo model.
+async function runEvaluation(source) {
+    if (!requireConnection()) return;
+    const demo = !source || source.demo;
     setStep(2);
     $("experimentControls").classList.add("hidden");
     $("decisionControls").classList.add("hidden");
-    showLoading(true, "Uploading model…", file.name);
-    const t = toast("Uploading model…", "loading", { sticky: true });
+    const label = demo ? "Preparing the demo model…" : "Uploading model…";
+    showLoading(true, label, demo ? "Copying the pre-approved reference model into your workspace." : source.file.name);
+    const t = toast(label, "loading", { sticky: true });
     try {
-        const up = await backend.upload(file);
+        const up = demo ? await backend.useDemoModel() : await backend.upload(source.file);
         state.modelVersion = up.model_version;
+        refreshSession();
         t.update("Evaluating model… the agent is checking the data and looking for drift.");
         showLoading(true, "Evaluating model…", "The agent is checking the data and looking for drift.");
         const result = await backend.evaluate(up.model_version, (s) => t.update(`Evaluating model… ${s} s`));

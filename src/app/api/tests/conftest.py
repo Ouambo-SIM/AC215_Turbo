@@ -1,29 +1,28 @@
-"""Shared test setup: every test gets a clean, temporary copy of the API's storage."""
-import pytest
-from fastapi.testclient import TestClient
+"""Shared test setup: every test gets a temporary app database and its own storage."""
+import sys
+from pathlib import Path
 
-import turbo_api
+import pytest
+
+HERE = Path(__file__).resolve().parent
+for path in (HERE, HERE.parent, HERE.parents[2], HERE.parents[2] / "agentic_model_monitor"):
+    if str(path) not in sys.path:
+        sys.path.insert(0, str(path))
 
 
 @pytest.fixture
-def client(tmp_path, monkeypatch):
-    """A test client whose files go to a temp folder, with no Google Cloud and no real agent."""
-    artifacts = tmp_path / "artifacts"
-    monkeypatch.setattr(turbo_api, "ARTIFACTS_DIR", artifacts)
-    monkeypatch.setattr(turbo_api, "BASELINE_PATH", artifacts / "production_latest" / "training_result.joblib")
-    monkeypatch.setattr(turbo_api, "REGISTRY_PATH", artifacts / "registry.json")
-    monkeypatch.setattr(turbo_api, "GS_BUCKET", "")      # "" = local only, never touch GCS
-    turbo_api.JOBS.clear()
+def everfit_env(tmp_path, monkeypatch):
+    """No Google Cloud, no real Supabase, no real agent: everything local and temporary."""
+    from everfit.store import set_store
+    from everfit_testkit import build_env
 
-    # Unit tests must never upload models to real Google Cloud Storage.
-    # Production code remains unchanged.
-    def fake_upload_reference_model(data):
-        return "gs://test-bucket/reference-model/model.joblib"
+    env = build_env(tmp_path, monkeypatch)
+    yield env
+    set_store(None)
+    env.store.dispose()
 
-    monkeypatch.setattr(
-        turbo_api,
-        "_upload_reference_model",
-        fake_upload_reference_model,
-    )
 
-    return TestClient(turbo_api.app)
+@pytest.fixture
+def client(everfit_env):
+    """A signed-in user with a connected database and a reference model."""
+    return everfit_env.client()

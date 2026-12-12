@@ -9,6 +9,12 @@ services:
     environment:
       AGENT_URL: ""
       ARTIFACTS_DIR: /app/artifacts
+      # Local http://127.0.0.1 only: cookies cannot be "Secure" without HTTPS.
+      EVERFIT_COOKIE_SECURE: "0"
+      # nginx (the only published port) sets X-Real-IP for sign-in throttling.
+      EVERFIT_TRUST_PROXY: "1"
+      # Private local development: any signed-in account may upload .pkl/.joblib files.
+      EVERFIT_LOCAL_DEV_UPLOADS: ${EVERFIT_LOCAL_DEV_UPLOADS:-1}
       GOOGLE_APPLICATION_CREDENTIALS: /app/adc.json
       PYTHONUNBUFFERED: "1"
     volumes:

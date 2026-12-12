@@ -13,6 +13,7 @@ RUN uv sync --frozen --no-dev --no-install-project \
 COPY agentic_model_monitor/agentic_monitoring /app/agentic_monitoring
 COPY data_processor/monitoring_data.py /app/data_processor/monitoring_data.py
 COPY app/api/turbo_api.py /app/turbo_api.py
+COPY app/api/everfit /app/everfit
 RUN mkdir -p /app/artifacts
 EXPOSE 8080
 CMD ["/app/.venv/bin/python", "-m", "uvicorn", "turbo_api:app", "--host", "0.0.0.0", "--port", "8080"]

@@ -1,7 +1,7 @@
 // Settings and the one shared state object.
 
 /* =========================================================================
-   Turbo frontend.
+   EverFit.ai frontend.
 
    It shows the agent's AgentResponse (the frontend.json format):
      incident_id, model_version, executive_summary, findings[], experiments[],
@@ -13,7 +13,11 @@
      - opened as a local file: http://localhost:8080
      - or set window.TURBO_API_URL before this script
 
-   API it expects:
+   API it expects (all but /health and /auth/login need a session cookie):
+     POST /auth/login {email,password}     -> {user, workspace} + session cookie
+     GET  /auth/me                         -> {user, workspace:{connection, production_model, active_job}}
+     POST /connection {url,key,table}      -> {connection, warnings}   DELETE /connection
+     POST /models/demo                     -> {model_version, ...}
      GET  /health                          -> {status:"ok"}
      POST /models/upload       (file)      -> {model_version, model_uri}
      POST /evaluations                     -> {job_id}   (runs python -m agentic_monitoring.main)
@@ -26,4 +30,5 @@
 const API_URL = (window.TURBO_API_URL
     || (location.protocol.startsWith("http") ? "/api" : "http://localhost:8080")).replace(/\/$/, "");
 
-const state = { modelVersion: null, evaluation: null, experiment: null, decision: null };
+const state = { modelVersion: null, evaluation: null, experiment: null, decision: null,
+                user: null, workspace: null };

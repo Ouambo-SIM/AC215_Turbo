@@ -4,6 +4,8 @@ version = "0.1.0"
 description = "Reproducible root-level Python environment for AC215 Turbo tests and local development"
 requires-python = ">=3.13,<3.14"
 dependencies = [
+  "argon2-cffi>=23.1,<26",
+  "cryptography>=43",
   "fastapi>=0.115,<1",
   "google-auth>=2.30,<3",
   "google-cloud-storage>=2.19,<4",
@@ -12,6 +14,7 @@ dependencies = [
   "joblib>=1.4,<2",
   "numpy>=2,<3",
   "pandas>=2.2,<3",
+  "psycopg[binary]>=3.2,<4",
   "pyarrow>=17,<25",
   "pydantic>=2.9,<3",
   "python-dotenv>=1,<2",
@@ -20,6 +23,7 @@ dependencies = [
   "requests>=2.32,<3",
   "scikit-learn==1.6.1",
   "scipy>=1.13,<2",
+  "sqlalchemy>=2.0,<3",
   "supabase>=2.34,<3",
   "wandb>=0.18,<1",
   "xgboost>=3.4,<4",

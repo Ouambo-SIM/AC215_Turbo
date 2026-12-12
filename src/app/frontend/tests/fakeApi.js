@@ -1,4 +1,4 @@
-// A fake Turbo API for the browser tests.
+// A fake EverFit.ai API for the browser tests.
 // It answers the same endpoints as src/api/turbo_api.py, so the dashboard
 // can be tested without the real agent, OpenAI, Supabase or Google Cloud.
 
@@ -42,10 +42,28 @@ const experimentResult = (exp) => ({ ...EVALUATION, incident_id: "inc-2", experi
  *   serverDown         true: every call fails like an unreachable server
  *   experiment         the experiment the agent returns (default: a good one)
  *   modelPromoted      value of model_promoted in the decision answer (default: true on approve)
- * Returns {calls}: every request the page made, so tests can check them.
+ *   signedIn           false: start on the sign-in screen (default true)
+ *   connected          false: the workspace has no database yet (default true)
+ *   trusted            false: the user may not upload pickle files (default true)
+ *   loginError         {status, detail}: make sign-in fail
+ *   connectError       {status, detail}: make the database connection fail
+ *   connectDelayMs     wait this long before answering the connection (to see the spinner)
+ * Returns {calls, session}: every request the page made, and the fake server's session.
  */
+const CONNECTION = {
+  host: "abcdefghijklmnopqrst.supabase.co", table: "Drift_Dataset", key_fingerprint: "a1b2c3d4e5f6",
+  key_kind: "anon", privileged_key: false, rows_checked: 1000, connected_at: "2026-12-12T10:00:00Z",
+};
+
 async function installFakeApi(page, opts = {}) {
   const calls = [];
+  const session = {
+    signedIn: opts.signedIn ?? true,
+    connection: opts.connected === false ? null : { ...CONNECTION },
+  };
+  const user = () => ({ email: "presenter@example.edu", trusted_presenter: opts.trusted ?? true,
+                         can_upload_models: opts.trusted ?? true });
+  const me = () => ({ user: user(), workspace: { connection: session.connection, production_model: null, active_job: null } });
 
   await page.route("**/api/**", async (route) => {
     const request = route.request();
@@ -60,7 +78,27 @@ async function installFakeApi(page, opts = {}) {
     if (method === "POST" && request.headers()["content-type"]?.includes("json")) body = request.postDataJSON();
     calls.push({ method, path, body });
 
+    if (method === "POST" && path === "/auth/login") {
+      if (opts.loginError) return json({ detail: opts.loginError.detail }, opts.loginError.status);
+      session.signedIn = true;
+      return json(me());
+    }
+    if (method === "POST" && path === "/auth/logout") { session.signedIn = false; return json({ signed_out: true }); }
+    if (!session.signedIn) return json({ detail: "Please sign in." }, 401);
+    if (method === "GET" && path === "/auth/me") return json(me());
+    if (method === "POST" && path === "/connection") {
+      if (opts.connectDelayMs) await new Promise((r) => setTimeout(r, opts.connectDelayMs));
+      if (opts.connectError) return json({ detail: opts.connectError.detail }, opts.connectError.status);
+      session.connection = { ...CONNECTION, host: new URL(body.url).host, table: body.table };
+      return json({ connection: session.connection, warnings: [] });
+    }
+    if (method === "DELETE" && path === "/connection") { session.connection = null; return json({ connection: null }); }
+    if (method === "POST" && path === "/models/demo") {
+      if (!session.connection) return json({ detail: "Connect your database first." }, 409);
+      return json({ model_version: "demo-1", model_uri: "gs://x/demo.pkl", source: "demo" });
+    }
     if (method === "POST" && path === "/models/upload") {
+      if (!session.connection) return json({ detail: "Connect your database first." }, 409);
       if (opts.uploadDelayMs) await new Promise((r) => setTimeout(r, opts.uploadDelayMs));
       if (opts.uploadError) return json({ detail: opts.uploadError.detail }, opts.uploadError.status);
       return json({ model_version: "production_latest", model_uri: "local" });
@@ -83,9 +121,9 @@ async function installFakeApi(page, opts = {}) {
     return json({ detail: "Not found" }, 404);
   });
 
-  return { calls };
+  return { calls, session };
 }
 
 const modelFile = (name = "model.joblib") => ({ name, mimeType: "application/octet-stream", buffer: Buffer.from("fake model") });
 
-module.exports = { installFakeApi, modelFile, GOOD_EXPERIMENT, FAILED_EXPERIMENT };
+module.exports = { installFakeApi, modelFile, GOOD_EXPERIMENT, FAILED_EXPERIMENT, CONNECTION };

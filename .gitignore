@@ -27,6 +27,8 @@ pytest-results.xml
 
 # MS4 product local integration secrets and backups
 secrets/turbo.env
+secrets/*
+!secrets/turbo.env.example
 .ms4-integration-backups/
 .ms4-product-backups/
 
