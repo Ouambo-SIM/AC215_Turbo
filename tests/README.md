@@ -26,7 +26,7 @@ uv run --locked just ci
 | `uv run --locked just lint` | Ruff code-quality checks |
 | `uv run --locked just format-check` | Ruff formatting inspection (not currently part of `just ci`) |
 
-`just ci` combines compile checks, lint and the full coverage run, including tests under `src/data_processor/testing/` and `src/app/api/tests/`. The 50% threshold applies to measured files under:
+`just ci` combines compile checks, lint and the full coverage run, including tests under `src/data_processor/testing/` and `src/app/api/tests/`. The 70% threshold applies to measured files under:
 
 ```text
 src/app/api/
@@ -46,7 +46,7 @@ uv run --locked python -m pytest -q \
   --cov=src/data_processor \
   --cov=src/agentic_model_monitor/agentic_monitoring/agent \
   --cov-config=.coveragerc --cov-report=html:htmlcov-all \
-  --cov-report=term-missing --cov-fail-under=50
+  --cov-report=term-missing --cov-fail-under=70
 ```
 
 ## Browser tests
@@ -70,48 +70,41 @@ bash scripts/demo_check.sh
 
 This starts the real frontend/API and checks read-only HTTP health through nginx. Remote model processing and service permissions are beyond that check. CI runs Python tests, Playwright and Docker image builds on each push or pull request.
 
-## Verified Local Test Results
+## Milestone 5 verified local test results (December 12, 2026)
 
-The backend CI verification suite was successfully executed
-locally using Python 3.13.7.
-
-| Verification | Result |
+| Verification | Observed result |
 |---|---|
-| Automated backend tests | 130 passed |
-| Aggregate backend code coverage | 52.02% |
-| Minimum required coverage | 50% |
-| Ruff linting | All checks passed |
-| Python compilation | Passed |
-| Coverage XML report | Generated |
-| JUnit XML report | Generated |
-| Integrated Docker image builds | Passed |
-| Frontend container health | Passed |
-| API container health | Passed |
-| nginx-to-FastAPI connectivity | Passed |
-| Configuration readiness | Passed |
+| Backend tests | **193 passed** |
+| Aggregate backend coverage | **70.56%** |
+| Minimum required coverage | **70%** (`--cov-fail-under=70`) |
+| Ruff lint and Python compilation | Passed |
+| XML coverage and JUnit reports | Generated |
+| Frontend Playwright tests | **25 passed** in previous local verification |
+| Integrated Docker images and container health | Passed |
+| nginx-to-FastAPI health endpoint | Passed |
 
-### Code Quality and Continuous Integration
+Ruff covers the FastAPI implementation, data processor, monitoring agent and test code. GitHub Actions runs backend Python checks, browser tests, and Docker builds on pushes and pull requests. **The current workflow does not automatically deploy Kubernetes on merges to `main`.**
 
-Ruff linting covers the application source code and automated
-tests, including:
+### Modules with missing or partial test coverage
 
-- FastAPI backend
-- Data processor
-- Monitoring agent
-- Unit and integration tests
-- API tests
+The aggregate passing threshold should not be interpreted as full component or cloud-workflow coverage. In the latest offline coverage report:
 
-The GitHub Actions workflow executes these checks through the
-existing `just ci` recipe and enforces a minimum aggregate
-backend code coverage of 50%.
+| Module | Approximate coverage | Gap |
+|---|---:|---|
+| `agent/monitoring_agent.py` | 0% | Cloud-backed orchestration not exercised offline |
+| `agent/tools/trainer.py` | 0% | Training tool not exercised offline |
+| `agent/tools/model_registry.py` | 0% | Registry operations not exercised offline |
+| `agent/tools/inference.py` | 29% | Prediction paths largely untested |
+| `agent/tools/read_training_result.py` | 38% | Training-result retrieval needs broader coverage |
+| `agent/training/utilities/llm_utility_tools/retrieve_experiment.py` | 39% | Live experiment retrieval; W&B retry helper tested separately |
+| `data_processor/pipeline_cli.py` | 0% | CLI execution not exercised in offline suite |
+| `data_processor/tracking.py` | 0% | Tracking implementation not exercised offline |
 
-The httpx2 development dependency addresses the Starlette
-TestClient deprecation warning.
+Paths for agent modules above are relative to `src/agentic_model_monitor/agentic_monitoring/`.
 
-### Testing Limitations
+### Remaining verification boundaries
 
-The automated offline test suite does not fully exercise
-cloud-dependent agent operations. The Docker smoke test
-verifies container health, API connectivity, and configuration
-readiness, but does not independently verify remote cloud
-permissions or execute paid training and LLM operations.
+- Browser tests use a stubbed API and do not launch live training.
+- Python integration/API tests use mocks for cloud-dependent behavior. They do not validate live cloud credentials, complete agent orchestration or model-promotion safeguards.
+- Docker smoke tests check local service health and connectivity; they do not demonstrate public Kubernetes deployment, scaling or automatic cluster updates.
+- Live cloud experiments and model approval require separate supervised end-to-end checks and verified performance thresholds.

@@ -70,7 +70,7 @@ uv sync --locked --python 3.13
 uv run --locked just ci
 ```
 
-The root `pyproject.toml` and `uv.lock` define the shared development/test environment. CI enforces **at least 50% aggregate coverage** over the configured API, data processor and agent source directories; this does not mean every cloud operation has been exercised. Browser E2E tests use a stubbed API.
+The root `pyproject.toml` and `uv.lock` define the shared development/test environment. CI enforces **at least 70% aggregate coverage** over the configured API, data processor and agent source directories; this does not mean every cloud operation has been exercised. Browser E2E tests use a stubbed API.
 
 For a **read-only check of the integrated application** (starts the real Compose services, then checks health and connectivity):
 
@@ -88,7 +88,7 @@ This serves a mock API on <http://127.0.0.1:8081> and does not execute live mode
 
 ## Continuous integration
 
-[`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on pushes and pull requests. It checks Python lint/tests/coverage, Playwright browser tests, and both Docker image builds. The workflow uploads test and coverage artifacts.
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on pushes and pull requests. It checks Python lint/tests/coverage, Playwright browser tests, and both Docker image builds. The workflow uploads test and coverage artifacts. **It does not currently deploy to Kubernetes after a merge**; see [Kubernetes deployment instructions](kubernetes/README.md).
 
 ## API overview
 
@@ -116,48 +116,42 @@ See [design.md](design.md) for request/response shapes and diagrams.
 
 [Monitoring agent](src/agentic_model_monitor/README.md) · [Data processor](src/data_processor/README.md) · [Training](src/training/README.md) · [Ingestion](src/sales_ingestion/README.md) · [Frontend](src/app/frontend/README.md)
 
-## Milestone 4 Verification Results
+## Milestone 5 verification (local, December 12, 2026)
 
-| Verification | Result |
+| Verification | Observed result |
 |---|---|
-| Automated backend tests | 130 passed |
-| Aggregate backend coverage | 52.02% |
-| Minimum required coverage | 50% |
-| Ruff lint violations | 0 |
-| Test warnings | 0 |
-| Python compilation | Passed |
-| Coverage and JUnit XML reports | Generated |
-| Integrated Docker builds | Passed |
-| Frontend and API container health | Passed |
-| nginx-to-FastAPI connectivity | Passed |
-| Configuration readiness | Passed |
+| Backend Python tests | **193 passed** |
+| Aggregate API/backend/agent coverage | **70.56%** (70% minimum enforced) |
+| Ruff lint and Python compilation | Passed |
+| Frontend Playwright tests | **25 passed** in previous local verification |
+| Integrated frontend and API Docker images | Built successfully |
+| Frontend and API container health | Both healthy |
+| nginx-to-FastAPI health | `GET /api/health` returned `{"status":"ok", ...}` |
+| Latest verified `milestone5` commit | `43e3418` (W&B transient-download retries) |
 
-Ruff linting covers the API implementation, data processor,
-monitoring agent, and automated tests.
+Reproduce the backend results from the repository root:
 
-GitHub Actions executes the backend verification through
-the existing just ci recipe and enforces 50% minimum coverage.
+```bash
+uv sync --locked --python 3.13
+uv run --locked just ci
+```
 
-The httpx2 development dependency resolves the Starlette
-TestClient deprecation warning.
+To check frontend tests and Docker independently:
 
-### Reproducing the Results
+```bash
+bash scripts/verify_local.sh
+bash scripts/demo_check.sh
+```
 
-Run the following commands from the repository root:
+### Coverage gaps and known limitations
 
-    uv sync --locked --python 3.13
-    uv run --locked just ci
+The **70.56% is aggregate coverage**, not a claim that every module is covered. In the last local report, examples of under-tested modules included:
 
-To verify the integrated Docker application:
+- `monitoring_agent.py`, `tools/trainer.py`, `tools/model_registry.py`, and `tools/save_memory.py` (0% in the offline suite).
+- `tools/inference.py` (~29%) and `tools/read_training_result.py` (~38%).
+- `training/utilities/llm_utility_tools/retrieve_experiment.py` (~39%); its transient W&B download retry behavior has dedicated unit tests, but live service behavior is not covered.
+- `data_processor/pipeline_cli.py` and `data_processor/tracking.py` (0%).
 
-    bash scripts/demo_check.sh
+These percentages describe the **offline test report** and do not establish whether the functions work in an authenticated cloud environment. The local Docker smoke test checks containers and HTTP connectivity, but does not prove public cloud access, Kubernetes scaling, IAM permissions, or cloud-triggered retraining.
 
-The frontend is available at http://127.0.0.1:8080.
-
-### Testing Limitations
-
-Cloud-dependent agent operations are not fully exercised
-by the automated offline tests. Docker smoke testing verifies
-container health, API connectivity, and configuration readiness,
-but does not independently verify remote IAM permissions
-or execute paid cloud training and LLM operations.
+The repository includes Kubernetes manifests and deployment tooling under `kubernetes/` and `infrastructure/`; **actual public hosting, scaling evidence, and automatic deployment on merge must be verified separately**. The current approval API records explicit human decisions but does not independently enforce a verified improvement threshold; apply a separate validation gate before claiming fully automated safe promotion. The application is intended for trusted use, and job state is held in memory.
