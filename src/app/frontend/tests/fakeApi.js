@@ -48,6 +48,8 @@ const experimentResult = (exp) => ({ ...EVALUATION, incident_id: "inc-2", experi
  *   loginError         {status, detail}: make sign-in fail
  *   connectError       {status, detail}: make the database connection fail
  *   connectDelayMs     wait this long before answering the connection (to see the spinner)
+ *   activeJob          {job_id, kind}: the workspace already has a run in progress
+ *   jobPolls           how many "running" answers a job gives before finishing (default 0)
  * Returns {calls, session}: every request the page made, and the fake server's session.
  */
 const CONNECTION = {
@@ -63,7 +65,10 @@ async function installFakeApi(page, opts = {}) {
   };
   const user = () => ({ email: "presenter@example.edu", trusted_presenter: opts.trusted ?? true,
                          can_upload_models: opts.trusted ?? true });
-  const me = () => ({ user: user(), workspace: { connection: session.connection, production_model: null, active_job: null } });
+  const me = () => ({ user: user(), workspace: { connection: session.connection, production_model: null,
+                                                  active_job: opts.activeJob || null } });
+  const polls = {};
+  const running = (id) => (polls[id] = (polls[id] || 0) + 1) <= (opts.jobPolls || 0);
 
   await page.route("**/api/**", async (route) => {
     const request = route.request();
@@ -105,7 +110,9 @@ async function installFakeApi(page, opts = {}) {
     }
     if (method === "POST" && path === "/evaluations") return json({ job_id: "job-eval" });
     if (method === "POST" && path === "/experiments") return json({ job_id: "job-exp" });
+    if (method === "GET" && path.startsWith("/jobs/") && running(path)) return json({ status: "running" });
     if (method === "GET" && path === "/jobs/job-eval") return json({ status: "done", result: EVALUATION });
+    if (method === "GET" && path === "/jobs/job-failed") return json({ status: "error", error: "The run stopped reporting progress (its worker was restarted or stopped). Start it again." });
     if (method === "GET" && path === "/jobs/job-exp") {
       return json({ status: "done", result: experimentResult(opts.experiment || GOOD_EXPERIMENT) });
     }

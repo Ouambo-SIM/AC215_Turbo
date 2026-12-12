@@ -43,6 +43,7 @@ def _job_settings(job_id):
     # This process runs exactly one job, so pointing the process-local variable at the
     # workspace's model is safe and keeps legacy tool fallbacks on the right model.
     os.environ["REFERENCE_MODEL_URI"] = ctx.reference_model_uri
+    os.environ["EVERFIT_WORKSPACE_ID"] = ctx.workspace_id      # workspace-scoped agent memory
     return {
         "workspace_id": ctx.workspace_id,
         "supabase_url": ctx.supabase_url,

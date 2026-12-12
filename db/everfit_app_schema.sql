@@ -60,6 +60,8 @@ create table if not exists everfit_app.jobs (
     status             varchar(16) not null,   -- queued | running | done | error
     source_incident_id varchar(64),
     model_version_id   varchar(36),
+    runner             varchar(16),          -- local | cloudrun | simulated
+    execution_name     text,                 -- Cloud Run execution, for operators
     result             jsonb,
     error              text,
     created_at         timestamptz not null default now(),
@@ -68,6 +70,9 @@ create table if not exists everfit_app.jobs (
     finished_at        timestamptz
 );
 create index if not exists jobs_workspace_idx on everfit_app.jobs (workspace_id, created_at);
+-- Phase 5 columns for databases created with the Phase 4 version of this script.
+alter table everfit_app.jobs add column if not exists runner varchar(16);
+alter table everfit_app.jobs add column if not exists execution_name text;
 -- At most one queued/running job per workspace, across all backend replicas.
 create unique index if not exists jobs_one_active_per_workspace
     on everfit_app.jobs (workspace_id) where status in ('queued', 'running');

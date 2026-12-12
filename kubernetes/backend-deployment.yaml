@@ -4,10 +4,16 @@ metadata:
   name: turbo-api
   namespace: turbo
 spec:
-  replicas: 1
+  # No `replicas`: the HorizontalPodAutoscaler (backend-hpa.yaml) owns the count (2-4).
+  # Pods are stateless: sessions are signed tokens, job state is in the application
+  # database and agent runs execute in the Cloud Run job, so any replica serves any request.
+  revisionHistoryLimit: 3
 
   strategy:
-    type: Recreate
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
 
   selector:
     matchLabels:
@@ -20,11 +26,33 @@ spec:
 
     spec:
       serviceAccountName: turbo-backend
+      terminationGracePeriodSeconds: 30
+
+      # Prefer spreading replicas over nodes when the autoscaler has added one.
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app: turbo-api
 
       containers:
         - name: backend
           image: turbo-backend:placeholder
           imagePullPolicy: IfNotPresent
+          # --limit-concurrency answers 503 instead of queueing without bound under overload;
+          # --timeout-graceful-shutdown lets in-flight requests finish on scale-down.
+          command:
+            - /app/.venv/bin/python
+            - -m
+            - uvicorn
+            - turbo_api:app
+            - --host=0.0.0.0
+            - --port=8080
+            - --limit-concurrency=64
+            - --timeout-graceful-shutdown=20
+            - --no-access-log
 
           ports:
             - containerPort: 8080
@@ -39,18 +67,24 @@ spec:
           resources:
             requests:
               cpu: "150m"
-              memory: "512Mi"
+              memory: "384Mi"
             limits:
               cpu: "1000m"
-              memory: "1024Mi"
+              memory: "768Mi"
+
+          lifecycle:
+            preStop:
+              # Leave time for the Service to stop routing here before shutdown starts.
+              exec:
+                command: ["sleep", "5"]
 
           startupProbe:
             httpGet:
               path: /health
               port: http
-            periodSeconds: 10
+            periodSeconds: 5
             timeoutSeconds: 5
-            failureThreshold: 18
+            failureThreshold: 36
 
           readinessProbe:
             httpGet:
@@ -73,6 +107,7 @@ spec:
               mountPath: /app/artifacts
 
       volumes:
+        # Per-pod cache only; decisions and models are in GCS / the database.
         - name: artifacts
           emptyDir:
             sizeLimit: 2Gi

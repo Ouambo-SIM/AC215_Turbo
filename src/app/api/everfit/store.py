@@ -102,6 +102,8 @@ jobs = Table(
     Column("status", String(16), nullable=False),      # queued | running | done | error
     Column("source_incident_id", String(64)),
     Column("model_version_id", String(36)),
+    Column("runner", String(16)),          # local | cloudrun | simulated
+    Column("execution_name", Text),        # Cloud Run execution (for operators)
     Column("result", _json),
     Column("error", Text),
     Column("created_at", DateTime(timezone=True), nullable=False),
@@ -189,7 +191,7 @@ class Store:
             # prepare_threshold=None keeps psycopg compatible with Supabase's poolers.
             self.engine = create_engine(
                 url, pool_pre_ping=True, pool_size=pool_size, max_overflow=max_overflow,
-                pool_recycle=300, connect_args={"prepare_threshold": None},
+                pool_recycle=300, pool_timeout=10, connect_args={"prepare_threshold": None},
             )
 
     # ------------------------------------------------------------ setup
@@ -394,6 +396,19 @@ class Store:
                 jobs.c.workspace_id == workspace_id,
                 jobs.c.status.in_(ACTIVE_JOB_STATUSES))).limit(1))))
 
+    def set_job_runner(self, job_id: str, runner: str, execution_name: str | None = None) -> None:
+        with self.engine.begin() as conn:
+            conn.execute(update(jobs).where(jobs.c.id == job_id)
+                         .values(runner=runner, execution_name=execution_name))
+
+    def find_incident_result(self, workspace_id: str, incident_id: str) -> dict | None:
+        """The agent decision a finished job of this workspace produced for this incident."""
+        with self.engine.connect() as conn:
+            rows = conn.execute(select(jobs.c.result).where(and_(
+                jobs.c.workspace_id == workspace_id, jobs.c.status == "done"))
+                .order_by(jobs.c.created_at.desc()).limit(200)).scalars().all()
+        return next((r for r in rows if isinstance(r, dict) and r.get("incident_id") == incident_id), None)
+
     def mark_job_running(self, job_id: str) -> None:
         now = utcnow()
         with self.engine.begin() as conn:
@@ -418,11 +433,7 @@ class Store:
 
     def job_has_incident(self, workspace_id: str, incident_id: str) -> bool:
         """True if a finished job of this workspace produced this incident id."""
-        with self.engine.connect() as conn:
-            rows = conn.execute(select(jobs.c.result).where(and_(
-                jobs.c.workspace_id == workspace_id, jobs.c.status == "done"))
-                .order_by(jobs.c.created_at.desc()).limit(200)).scalars().all()
-        return any(isinstance(r, dict) and r.get("incident_id") == incident_id for r in rows)
+        return self.find_incident_result(workspace_id, incident_id) is not None
 
     # ------------------------------------------------------------ audit
     def add_event(self, workspace_id: str, event_name: str, details: dict | None = None) -> None:

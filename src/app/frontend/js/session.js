@@ -27,6 +27,7 @@ loginForm.addEventListener("submit", async (e) => {
         applySession(await backend.login(email, password));
         $("loginPassword").value = "";
         hideLogin();
+        if (state.workspace?.active_job) resumeActiveJob(state.workspace.active_job);
     } catch (err) {
         showLogin(err.message);
     }
@@ -150,6 +151,7 @@ $("disconnectDbBtn").addEventListener("click", async () => {
     try {
         applySession(await backend.me());
         hideLogin();
+        if (state.workspace?.active_job) resumeActiveJob(state.workspace.active_job);
     } catch (err) {
         showLogin(err.status === 401 ? "" : err.message);
     }

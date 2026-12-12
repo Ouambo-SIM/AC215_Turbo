@@ -211,3 +211,23 @@ test.describe("models", () => {
     await expect(page.locator("#loginError")).toContainText("session ended");
   });
 });
+
+test.describe("runs kept on the server", () => {
+  test("a run in progress is picked up again after a reload", async ({ page }) => {
+    const { calls } = await installFakeApi(page, { activeJob: { job_id: "job-eval", kind: "evaluation" }, jobPolls: 1 });
+    await page.goto("/index.html");
+
+    await expect(page.locator("#loadingTitle")).toHaveText("Evaluation in progress…");
+    await expect(page.locator("#evaluationView")).toBeVisible({ timeout: 10_000 });
+    await expect(page.locator("#execSummary")).toContainText("Drift found");
+    expect(calls.some((c) => c.path === "/evaluations")).toBe(false);      // not started twice
+  });
+
+  test("a run whose worker stopped is reported, not left spinning", async ({ page }) => {
+    await installFakeApi(page, { activeJob: { job_id: "job-failed", kind: "evaluation" } });
+    await page.goto("/index.html");
+
+    await expect(page.locator("#toastWrap")).toContainText("stopped reporting progress");
+    await expect(page.locator("#emptyState")).toBeVisible();
+  });
+});

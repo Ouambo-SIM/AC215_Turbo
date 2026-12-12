@@ -25,6 +25,10 @@ CLUSTER="$(get_output cluster_name)"
 LOCATION="$(get_output cluster_location)"
 REGISTRY="$(get_output registry_url)"
 APP_SA="$(get_output app_service_account)"
+REGION="$(get_output region)"
+AGENT_JOB="everfit-agent"
+# Cloud Run task timeout must exceed AGENT_TIMEOUT_SECONDS (default 2400 s in turbo.env).
+AGENT_TASK_TIMEOUT="${AGENT_TASK_TIMEOUT:-2700s}"
 NAMESPACE="$(get_output kubernetes_namespace)"
 
 EXPECTED_CONTEXT="gke_${PROJECT}_${LOCATION}_${CLUSTER}"
@@ -55,17 +59,56 @@ echo "=== Creating namespace and service account ==="
     "iam.gke.io/gcp-service-account=${APP_SA}" \
     --overwrite
 
-echo "=== Configuring environment and secrets ==="
-
-python3 "$SCRIPT_DIR/configure-env.py"
-
-echo "=== Preparing Kubernetes manifests ==="
-
 TEMP_DIR="$(mktemp -d)"
 trap 'rm -rf "$TEMP_DIR"' EXIT
 
+echo "=== Configuring environment and secrets (from secrets/turbo.env; values not shown) ==="
+
+python3 "$SCRIPT_DIR/configure-env.py" \
+    --cloud-run-env-file "$TEMP_DIR/agent-env.yaml" \
+    --cloud-run-secrets-file "$TEMP_DIR/agent-secrets.txt" \
+    --sync-secret-manager
+
+echo "=== Deploying the Cloud Run agent job ($AGENT_JOB) ==="
+
+# One execution per agent run; the backend passes only EVERFIT_JOB_ID.
+gcloud run jobs deploy "$AGENT_JOB" \
+    --project="$PROJECT" \
+    --region="$REGION" \
+    --image="${REGISTRY}/backend:${BACKEND_TAG}" \
+    --service-account="$APP_SA" \
+    --env-vars-file="$TEMP_DIR/agent-env.yaml" \
+    --set-secrets="$(cat "$TEMP_DIR/agent-secrets.txt")" \
+    --command=/app/.venv/bin/python \
+    --args=-m,agentic_monitoring.job_runner \
+    --tasks=1 \
+    --max-retries=0 \
+    --task-timeout="$AGENT_TASK_TIMEOUT" \
+    --cpu=1 \
+    --memory=2Gi \
+    --quiet
+
+# The backend (as the app service account) may start executions with overrides.
+gcloud run jobs add-iam-policy-binding "$AGENT_JOB" \
+    --project="$PROJECT" \
+    --region="$REGION" \
+    --member="serviceAccount:${APP_SA}" \
+    --role=roles/run.jobsExecutorWithOverrides \
+    --quiet >/dev/null
+
+echo "=== Checking the agent job (database, secrets, imports; no agent run) ==="
+
+gcloud run jobs execute "$AGENT_JOB" \
+    --project="$PROJECT" \
+    --region="$REGION" \
+    --update-env-vars=EVERFIT_JOB_ID=__probe__ \
+    --wait \
+    --quiet
+
+echo "=== Preparing Kubernetes manifests ==="
+
 # Copy only the non-secret Kubernetes manifests.
-cp "$SCRIPT_DIR"/{namespace,service-account,backend-deployment,backend-service,frontend-deployment,frontend-service,kustomization}.yaml \
+cp "$SCRIPT_DIR"/{namespace,service-account,backend-deployment,backend-service,backend-hpa,backend-pdb,frontend-deployment,frontend-service,kustomization}.yaml \
     "$TEMP_DIR/"
 
 # Dynamically configure Docker images.

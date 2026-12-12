@@ -17,19 +17,8 @@ async function runEvaluation(source) {
         t.update("Evaluating model… the agent is checking the data and looking for drift.");
         showLoading(true, "Evaluating model…", "The agent is checking the data and looking for drift.");
         const result = await backend.evaluate(up.model_version, (s) => t.update(`Evaluating model… ${s} s`));
-        state.evaluation = result; state.experiment = null; state.decision = null; experimentRun = 0;
-        showLoading(false);
         t.close();
-        toast("Evaluation finished.", "success");
-        renderEvaluation(result);
-        $("finalSection").classList.add("hidden");
-        $("decisionControls").classList.add("hidden");
-        $("experimentControls").classList.remove("hidden");
-        const suggested = /EXPERIMENT|RETRAIN/i.test(result.recommendation?.action || "");
-        $("experimentHint").textContent = suggested
-            ? "The agent suggests running an experiment."
-            : "The agent did not ask for an experiment, but you can run one.";
-        setStep(3);
+        showEvaluationResult(result);
     } catch (e) {
         t.close();
         showLoading(false);
@@ -38,6 +27,21 @@ async function runEvaluation(source) {
         toast("Evaluation failed: " + e.message, "error");
         setStep(state.evaluation ? 3 : 1);
     }
+}
+
+function showEvaluationResult(result) {
+    state.evaluation = result; state.experiment = null; state.decision = null; experimentRun = 0;
+    showLoading(false);
+    toast("Evaluation finished.", "success");
+    renderEvaluation(result);
+    $("finalSection").classList.add("hidden");
+    $("decisionControls").classList.add("hidden");
+    $("experimentControls").classList.remove("hidden");
+    const suggested = /EXPERIMENT|RETRAIN/i.test(result.recommendation?.action || "");
+    $("experimentHint").textContent = suggested
+        ? "The agent suggests running an experiment."
+        : "The agent did not ask for an experiment, but you can run one.";
+    setStep(3);
 }
 
 let experimentRun = 0;
@@ -50,29 +54,56 @@ async function runExperiment() {
     try {
         const result = await backend.experiment(state.evaluation.incident_id, experimentRun,
             (s) => t.update(`Training and comparing the candidate… ${s} s`));
-        state.experiment = result;
         t.close();
-        const ok = !!bestExperiment(result);
-        toast(ok ? "Experiment evaluated. Review the comparison before approving."
-                 : "Candidate comparison is incomplete. Approval is disabled; check the experiment details or re-run.",
-              ok ? "success" : "error");
-        renderEvaluation(result);
-        $("experimentControls").classList.add("hidden");
-        $("decisionControls").classList.remove("hidden");
-        $("approveBtn").disabled = !ok;
-        $("approveBtn").title = ok
-            ? "Promote the evaluated candidate model to the active reference model"
-            : "Unavailable until a trained candidate has a valid baseline comparison and model artifact";
-        $("approvalHint").textContent = ok
-            ? "Approve replaces the active reference model with the evaluated candidate."
-            : "Approval unavailable: no verified baseline–candidate comparison and model artifact. You can re-run or keep the current model.";
-        setStep(4);
-        (ok ? $("experimentsSection") : $("evaluationView")).scrollIntoView({ behavior: "smooth", block: "start" });
+        showExperimentResult(result);
     } catch (e) {
         t.close();
         toast("Experiment failed: " + e.message, "error");
     }
     $("startExperimentBtn").disabled = false;
+}
+
+function showExperimentResult(result) {
+    state.experiment = result;
+    showLoading(false);
+    const ok = !!bestExperiment(result);
+    toast(ok ? "Experiment evaluated. Review the comparison before approving."
+             : "Candidate comparison is incomplete. Approval is disabled; check the experiment details or re-run.",
+          ok ? "success" : "error");
+    renderEvaluation(result);
+    $("experimentControls").classList.add("hidden");
+    $("decisionControls").classList.remove("hidden");
+    $("approveBtn").disabled = !ok;
+    $("approveBtn").title = ok
+        ? "Promote the evaluated candidate model to the active reference model"
+        : "Unavailable until a trained candidate has a valid baseline comparison and model artifact";
+    $("approvalHint").textContent = ok
+        ? "Approve replaces the active reference model with the evaluated candidate."
+        : "Approval unavailable: no verified baseline–candidate comparison and model artifact. You can re-run or keep the current model.";
+    setStep(4);
+    (ok ? $("experimentsSection") : $("evaluationView")).scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+// After a page reload (or with any backend replica answering) a run that is still going
+// is picked up again: its state is kept on the server, not in this page.
+async function resumeActiveJob(active) {
+    const kind = active.kind === "experiment" ? "experiment" : "evaluation";
+    setStep(kind === "experiment" ? 3 : 2);
+    showLoading(true, kind === "experiment" ? "Experiment in progress…" : "Evaluation in progress…",
+        "Your run continues on the server. Results appear here when it finishes.");
+    const t = toast(`Resuming your ${kind}…`, "loading", { sticky: true });
+    try {
+        const result = await waitForJob(active.job_id, (s) => t.update(`Resuming your ${kind}… ${s} s`));
+        t.close();
+        if (kind === "experiment") { state.evaluation = state.evaluation || result; showExperimentResult(result); }
+        else showEvaluationResult(result);
+    } catch (e) {
+        t.close();
+        showLoading(false);
+        $("emptyState").classList.remove("hidden");
+        toast(`The ${kind} failed: ` + e.message, "error");
+        setStep(1);
+    }
 }
 
 async function decide(decision) {

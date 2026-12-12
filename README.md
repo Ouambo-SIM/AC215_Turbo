@@ -2,7 +2,7 @@
 
 EverFit.ai (formerly Turbo) is a containerized, multi-user interface for investigating retail forecasting-model drift. It connects a dashboard to a FastAPI service and monitoring agent, with Supabase data access, experiment tracking, model artifacts, and a human approval step for model replacement.
 
-Each invited presenter signs in with an email and password and works in a private workspace: their own Supabase database connection (default table `Drift_Dataset`), reference model versions, evaluation and experiment jobs, results and approvals. Shared state lives in the `everfit_app` schema of the existing Supabase Postgres database. **One-time setup: [docs/EVERFIT_SETUP.md](docs/EVERFIT_SETUP.md).**
+Each invited presenter signs in with an email and password and works in a private workspace: their own Supabase database connection (default table `Drift_Dataset`), reference model versions, evaluation and experiment jobs, results and approvals. Shared state lives in the `everfit_app` schema of the existing Supabase Postgres database. **One-time setup: [docs/EVERFIT_SETUP.md](docs/EVERFIT_SETUP.md).** **Cluster deployment, autoscaling, load testing and shutdown: [docs/EVERFIT_DEPLOYMENT.md](docs/EVERFIT_DEPLOYMENT.md).**
 
 ## Architecture
 
@@ -92,7 +92,7 @@ This serves a mock API on <http://127.0.0.1:8081> and does not execute live mode
 
 ## Continuous integration
 
-[`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on pushes and pull requests. It checks Python lint/tests/coverage, Playwright browser tests, and both Docker image builds. The workflow uploads test and coverage artifacts. **It does not currently deploy to Kubernetes after a merge**; see [Kubernetes deployment instructions](kubernetes/README.md).
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on pushes and pull requests. It checks Python lint/tests/coverage (with a disposable PostgreSQL service), the Pulumi program with offline mocks, Playwright browser tests, and both Docker image builds. The workflow uploads test and coverage artifacts. **It does not currently deploy to Kubernetes after a merge**; see [Kubernetes deployment instructions](kubernetes/README.md).
 
 ## API overview
 

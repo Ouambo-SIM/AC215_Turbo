@@ -79,6 +79,7 @@ pulumi config set zone us-central1-a
 
 pulumi config set machineType e2-medium
 pulumi config set nodeCount 1
+pulumi config set maxNodeCount 3        # EverFit.ai node autoscaling (1-3)
 pulumi config set diskSizeGb 30
 
 pulumi config set trainingBucket <existing-training-bucket>
@@ -123,6 +124,17 @@ pulumi preview --diff
 A subsequent preview without configuration changes should report unchanged resources.
 
 Never approve unexpected cluster or node pool replacements.
+
+## EverFit.ai additions (Phase 5)
+
+- The node pool autoscales from 1 to `maxNodeCount` (default 3, guardrail 1–3) e2 nodes.
+- `run.googleapis.com` and `secretmanager.googleapis.com` are enabled for the Cloud Run
+  agent job, which `kubernetes/deploy.sh` creates with `gcloud` (it uses the image tag of
+  each deployment).
+- The Artifact Registry repository is `protect`ed and `retain_on_delete`: the showcase
+  shutdown (`bash kubernetes/shutdown.sh`, which runs `pulumi destroy --exclude-protected`)
+  keeps it and its images. See [docs/EVERFIT_DEPLOYMENT.md](../docs/EVERFIT_DEPLOYMENT.md).
+- Offline tests of this program: `uv run --with pytest pytest -q tests`.
 
 ## Infrastructure Outputs
 

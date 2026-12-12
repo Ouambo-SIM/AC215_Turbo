@@ -40,3 +40,6 @@ htmlcov-all/
 htmlcov-full/
 coverage-all.xml
 coverage-full.xml
+
+# Cloud validation and load-test outputs
+validation-results/

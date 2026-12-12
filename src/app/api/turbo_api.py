@@ -24,9 +24,14 @@ Endpoints (all under /api through nginx):
     GET    /jobs/{job_id}               -> {status: running|done|error, result?, error?}
     POST   /decisions    {decision, incident_id, experiment_id}
 
-The agent runs as `python -m agentic_monitoring.main` (subprocess) or, when AGENT_URL is
-set, through the agent service. It receives only EVERFIT_JOB_ID and loads its workspace
-context (connection, model) from the application database itself.
+Where the agent runs (AGENT_RUNNER):
+    cloudrun   one Cloud Run Job execution per run (the cluster). The execution receives only
+               EVERFIT_JOB_ID, loads its workspace context from the application database and
+               records progress and the result there, so backend pods hold no job state.
+    local      (default) `python -m agentic_monitoring.main` as a subprocess, or the agent
+               service when AGENT_URL is set (Docker Compose / development).
+    simulated  load testing only: a canned result after a delay, no LLM or training calls.
+               Refused unless EVERFIT_ALLOW_SIMULATED_RUNNER=1.
 """
 from __future__ import annotations
 
@@ -94,6 +99,11 @@ HEARTBEAT_SECONDS = int(os.getenv("EVERFIT_HEARTBEAT_SECONDS", "30"))
 JOB_STALE_SECONDS = int(os.getenv("EVERFIT_JOB_STALE_SECONDS", "300"))
 # Private local development only: let every signed-in user upload pickle/joblib files.
 LOCAL_DEV_UPLOADS = os.getenv("EVERFIT_LOCAL_DEV_UPLOADS", "0") == "1"
+AGENT_RUNNER = os.getenv("AGENT_RUNNER", "local").strip().lower() or "local"
+# projects/<project>/locations/<region>/jobs/<job> of the Cloud Run agent job
+AGENT_CLOUD_RUN_JOB = os.getenv("EVERFIT_AGENT_JOB", "").strip()
+ALLOW_SIMULATED_RUNNER = os.getenv("EVERFIT_ALLOW_SIMULATED_RUNNER", "0") == "1"
+SIMULATED_SECONDS = float(os.getenv("EVERFIT_SIMULATED_SECONDS", "5"))
 # Inherited variables the agent must NOT use: it loads the workspace's own values.
 _AGENT_ENV_BLOCKLIST = ("SUPABASE_URL", "SUPABASE_KEY", "SUPABASE_SERVICE_ROLE_KEY",
                         "REFERENCE_MODEL_URI", "TURBO_SOURCE_INCIDENT_ID")
@@ -337,14 +347,33 @@ def _run_agent_service(job: dict) -> dict:
     return result
 
 
+def _simulated_agent(job: dict) -> dict:
+    """Load-testing stand-in: no LLM, no training, no data access. Never used in the cluster."""
+    if not ALLOW_SIMULATED_RUNNER:
+        raise RuntimeError("The simulated runner is disabled.")
+    time.sleep(SIMULATED_SECONDS)
+    incident = f"sim{job['id']}"
+    return {"incident_id": incident, "model_version": job.get("model_version_id") or "",
+            "executive_summary": "Simulated run for load testing: no model was evaluated.",
+            "findings": [], "experiments": [], "plots": [], "evidence_refs": [],
+            "recommendation": {"action": "CONTINUE_MONITORING", "summary": "Simulated run.",
+                               "rationale": "Load test only.", "risks": [],
+                               "requires_approval": False}}
+
+
 def run_agent(job: dict) -> dict:
-    """Run the monitoring agent once for this job and return its decision.
+    """Run the monitoring agent once for this job (in this process) and return its decision.
 
     Where the agent runs:
+      - AGENT_RUNNER=simulated -> canned result (load tests only)
       - AGENT_URL set   -> the deployed agent service (POST /run in agentic_monitoring/app.py)
       - AGENT_URL empty -> `python -m agentic_monitoring.main` as a subprocess next to this file
+    Cloud Run runs never pass through here: the execution records its own result.
     """
-    result = _run_agent_service(job) if AGENT_URL else _run_agent_subprocess(job)
+    if AGENT_RUNNER == "simulated":
+        result = _simulated_agent(job)
+    else:
+        result = _run_agent_service(job) if AGENT_URL else _run_agent_subprocess(job)
     _save_decision(job["workspace_id"], result)
     return result
 
@@ -377,6 +406,30 @@ def _run_job(job_id: str) -> None:
         stop.set()
 
 
+def _cloud_run_client():
+    from google.cloud import run_v2
+
+    return run_v2.JobsClient()
+
+
+def _launch_cloud_run(job: dict) -> str | None:
+    """Start one execution of the agent job with EVERFIT_JOB_ID as its only override.
+    Returns the execution name when the API reports it."""
+    if not AGENT_CLOUD_RUN_JOB:
+        raise RuntimeError("EVERFIT_AGENT_JOB is not configured.")
+    from google.cloud import run_v2
+
+    overrides = run_v2.RunJobRequest.Overrides(container_overrides=[
+        run_v2.RunJobRequest.Overrides.ContainerOverride(
+            env=[run_v2.EnvVar(name="EVERFIT_JOB_ID", value=job["id"])])])
+    operation = _cloud_run_client().run_job(
+        request=run_v2.RunJobRequest(name=AGENT_CLOUD_RUN_JOB, overrides=overrides))
+    try:
+        return getattr(operation.metadata, "name", None) or None
+    except Exception:  # noqa: BLE001 - the name is informational only
+        return None
+
+
 def _start_job(user: dict, kind: str, source_incident_id: str | None = None) -> dict:
     workspace = _require_ready_workspace(user)
     try:
@@ -389,8 +442,19 @@ def _start_job(user: dict, kind: str, source_incident_id: str | None = None) -> 
         )
     except JobAdmissionError as e:
         raise HTTPException(409, str(e)) from None
-    store().add_event(workspace["id"], f"{kind}_started", {"job_id": job["id"]})
-    threading.Thread(target=_run_job, args=(job["id"],), daemon=True).start()
+    db = store()
+    if AGENT_RUNNER == "cloudrun":
+        try:
+            execution = _launch_cloud_run(job)
+        except Exception:  # noqa: BLE001
+            logger.exception("Could not start the Cloud Run agent job for %s", job["id"])
+            db.finish_job(job["id"], status="error", error="The agent could not be started. Try again.")
+            raise HTTPException(503, "The agent could not be started right now. Try again.") from None
+        db.set_job_runner(job["id"], "cloudrun", execution)
+    else:
+        db.set_job_runner(job["id"], "simulated" if AGENT_RUNNER == "simulated" else "local")
+        threading.Thread(target=_run_job, args=(job["id"],), daemon=True).start()
+    db.add_event(workspace["id"], f"{kind}_started", {"job_id": job["id"], "runner": AGENT_RUNNER})
     return {"job_id": job["id"]}
 
 
@@ -511,8 +575,10 @@ def ready():
         "app_database": bool(os.getenv("EVERFIT_DATABASE_URL")),
         "session_secret": len(settings.session_secret) >= 32,
         "encryption_key": bool(os.getenv("EVERFIT_ENCRYPTION_KEY")),
-        "openai": bool(os.getenv("OPENAI_API_KEY")),
-        "wandb": bool(os.getenv("WANDB_API_KEY")),
+        # In the cluster the agent's keys live only in the Cloud Run job (Secret Manager).
+        "openai": AGENT_RUNNER in ("cloudrun", "simulated") or bool(os.getenv("OPENAI_API_KEY")),
+        "wandb": AGENT_RUNNER in ("cloudrun", "simulated") or bool(os.getenv("WANDB_API_KEY")),
+        "agent_runner": AGENT_RUNNER != "cloudrun" or bool(AGENT_CLOUD_RUN_JOB),
         "model_store": bool(MODEL_STORE_URI),
         "demo_model": bool(DEMO_MODEL_URI),
     }
@@ -692,11 +758,21 @@ def start_experiment(request: ExperimentRequest | None = None, user: dict = Depe
     return _start_job(user, "experiment", source_incident_id=incident)
 
 
+def _is_stale(job: dict) -> bool:
+    last = job.get("heartbeat_at") or job.get("started_at") or job.get("created_at")
+    return (job["status"] in ("queued", "running") and isinstance(last, datetime)
+            and (datetime.now(timezone.utc) - last).total_seconds() > JOB_STALE_SECONDS)
+
+
 @app.get("/jobs/{job_id}")
 def job_status(job_id: str, user: dict = Depends(auth.current_user)):
-    job = store().get_job(user["id"], job_id) if _safe_id(job_id) else None
+    db = store()
+    job = db.get_job(user["id"], job_id) if _safe_id(job_id) else None
     if job is None:
         raise HTTPException(404, "Unknown job.")
+    if _is_stale(job):                  # the worker died: report it instead of "running" forever
+        db.expire_stale_jobs(JOB_STALE_SECONDS)
+        job = db.get_job(user["id"], job_id)
     status = "running" if job["status"] in ("queued", "running") else job["status"]
     body = {"job_id": job["id"], "kind": job["kind"], "status": status,
             "started_at": _iso(job.get("started_at") or job.get("created_at")),
@@ -718,11 +794,13 @@ class DecisionRequest(BaseModel):
 
 
 def _decision_record(workspace_id: str, incident_id: str) -> dict | None:
+    """The agent decision for this workspace's incident: local copy, bucket, or the job
+    result in the application database (works on every replica and for Cloud Run runs)."""
     path = _ws_dir(workspace_id) / incident_id / "agent_decision.json"
     if not path.is_file():
         gcs_download(f"workspaces/{workspace_id}/{incident_id}/")   # e.g. after a restart
     if not path.is_file():
-        return None
+        return store().find_incident_result(workspace_id, incident_id)
     try:
         return json.loads(path.read_text(encoding="utf-8"))
     except (ValueError, OSError):

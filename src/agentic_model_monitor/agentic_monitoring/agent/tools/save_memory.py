@@ -15,11 +15,19 @@ gcs = GSBucketSync(
     )
 
 
+def _scope() -> str:
+    """workspaces/<id>/ for EverFit.ai runs (one process per job), empty for CLI runs."""
+    workspace = os.getenv("EVERFIT_WORKSPACE_ID", "").strip()
+    if workspace and all(c.isalnum() or c in "-_" for c in workspace):
+        return f"workspaces/{workspace}/"
+    return ""
+
+
 def save_memory(memory: IncidentMemory) -> str:
     """Persist incident memory to GCS."""
 
     bucket_path = (
-        f"artifacts/{memory.incident_id}/memory.json"
+        f"artifacts/{_scope()}{memory.incident_id}/memory.json"
     )
 
     gcs_uri = gcs.write_json_to_bucket(
@@ -34,7 +42,7 @@ def save_memory(memory: IncidentMemory) -> str:
 def load_memory(incident_id: str) -> IncidentMemory:
     """Load incident memory from GCS."""
 
-    bucket_path = f"artifacts/{incident_id}/memory.json"
+    bucket_path = f"artifacts/{_scope()}{incident_id}/memory.json"
 
     data = gcs.read_json_from_bucket(bucket_path)
 

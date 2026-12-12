@@ -59,11 +59,21 @@ uv run --locked python -m pytest -q \
 | `tests/integration/test_everfit_multiuser.py` | Isolation between users, concurrent uploads and evaluations, global run limit, shared job state, dead-worker detection |
 | `tests/unit/test_everfit_store_and_tools.py` | Application store, versioned model storage, run context, setup scripts |
 | `tests/unit/test_everfit_agent_context.py` | The agent uses only the job's workspace connection, table and model |
+| `tests/integration/test_everfit_phase5.py` | Cloud Run agent runs (request shape, launch failures), runs that outlive the API replica, dead-execution detection, global limit, simulated runner, workspace-scoped agent memory |
+| `tests/unit/test_everfit_deploy_tools.py` | `kubernetes/configure-env.py` (least-privilege split, Secret Manager sync via stdin) and load-test statistics |
+| `infrastructure/tests/test_stack.py` | Pulumi program with mocks: node autoscaling, protected registry, APIs, cost guardrails (`cd infrastructure && uv run --with pytest pytest -q tests`) |
 | `tests/integration/test_everfit_postgres.py` | The SQL migration and the store on real PostgreSQL (skipped unless `EVERFIT_TEST_DATABASE_URL` is set) |
 
 They use a temporary SQLite database, a fake Supabase and local model storage. Never set
 `EVERFIT_TEST_DATABASE_URL` to the real Supabase project: point it at a disposable
 Postgres (CI starts one as a service container).
+
+## Load tests
+
+- Local (no cloud, no LLM): `EVERFIT_LOAD_DATABASE_URL=<disposable postgres> bash scripts/load_test_local.sh 3 30 60 4`
+  runs 3 API replicas on one database with the simulated agent runner.
+- Cluster: `bash kubernetes/validate.sh --load 40 300 --pod-restart --wait-scale-down`
+  (see [docs/EVERFIT_DEPLOYMENT.md](../docs/EVERFIT_DEPLOYMENT.md)).
 
 ## Browser tests
 

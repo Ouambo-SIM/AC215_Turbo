@@ -18,6 +18,8 @@ cluster_name = app_config.require("clusterName")
 zone = app_config.require("zone")
 machine_type = app_config.require("machineType")
 node_count = app_config.require_int("nodeCount")
+# EverFit.ai: the node pool autoscales between nodeCount and maxNodeCount nodes.
+max_node_count = app_config.get_int("maxNodeCount") or 3
 disk_size_gb = app_config.require_int("diskSizeGb")
 
 training_bucket = app_config.require("trainingBucket")
@@ -29,7 +31,10 @@ reference_model_path = app_config.require("referenceModelPath")
 
 # Development capacity guardrails
 if node_count != 1:
-    raise ValueError("Development deployment requires exactly one node.")
+    raise ValueError("Development deployment starts with exactly one node.")
+
+if not 1 <= max_node_count <= 3:
+    raise ValueError("maxNodeCount must be between 1 and 3 (cost guardrail).")
 
 if machine_type not in ["e2-medium", "e2-standard-2"]:
     raise ValueError("Machine type exceeds approved development options.")
@@ -48,6 +53,8 @@ required_apis = [
     "artifactregistry.googleapis.com",
     "iam.googleapis.com",
     "iamcredentials.googleapis.com",
+    "run.googleapis.com",            # EverFit.ai agent runs (Cloud Run Job)
+    "secretmanager.googleapis.com",  # agent job secrets
 ]
 
 enabled_apis = {}
@@ -90,7 +97,12 @@ registry = gcp.artifactregistry.Repository(
             },
         },
     ],
+    # Kept across showcase shutdowns: images are reused by the next deployment.
+    # protect: `pulumi destroy --exclude-protected` (kubernetes/shutdown.sh) skips it;
+    # retain_on_delete: even a full stack destroy leaves the repository in Google Cloud.
     opts=pulumi.ResourceOptions(
+        protect=True,
+        retain_on_delete=True,
         depends_on=[
             enabled_apis["artifactregistry.googleapis.com"]
         ]
@@ -259,6 +271,12 @@ node_pool = gcp.container.NodePool(
 
     node_count=node_count,
 
+    # Add nodes only when pending pods (e.g. HPA-created backend replicas) do not fit.
+    autoscaling={
+        "min_node_count": 1,
+        "max_node_count": max_node_count,
+    },
+
     node_config={
         "machine_type": machine_type,
         "disk_size_gb": disk_size_gb,
@@ -287,6 +305,8 @@ node_pool = gcp.container.NodePool(
 
     opts=pulumi.ResourceOptions(
         protect=True,
+        # The autoscaler owns the current size; do not fight it on later `pulumi up`s.
+        ignore_changes=["node_count"],
         depends_on=[
             node_permissions,
             registry_reader,
@@ -402,6 +422,8 @@ pulumi.export("cluster_location", cluster.location)
 pulumi.export("node_pool_name", node_pool.name)
 pulumi.export("machine_type", machine_type)
 pulumi.export("node_count", node_count)
+pulumi.export("max_node_count", max_node_count)
+pulumi.export("agent_job_name", "everfit-agent")
 pulumi.export(
     "node_service_account",
     node_service_account.email,

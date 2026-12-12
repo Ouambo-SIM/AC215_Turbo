@@ -4,10 +4,15 @@ metadata:
   name: turbo-frontend
   namespace: turbo
 spec:
-  replicas: 1
+  # Fixed count (no autoscaling): nginx is light; two replicas keep the site up while a
+  # node is drained or replaced.
+  replicas: 2
 
   strategy:
-    type: Recreate
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
 
   selector:
     matchLabels:

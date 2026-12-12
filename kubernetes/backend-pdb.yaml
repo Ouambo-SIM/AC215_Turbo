@@ -1,0 +1,12 @@
+# Keep at least one backend replica during voluntary disruptions (node drain/upgrade,
+# node autoscaler scale-down).
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: turbo-api
+  namespace: turbo
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: turbo-api

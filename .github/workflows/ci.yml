@@ -53,6 +53,24 @@ jobs:
             pytest-results.xml
           if-no-files-found: warn
 
+  infrastructure-tests:
+    name: Pulumi program (offline mocks)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: infrastructure
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: infrastructure/uv.lock
+      - name: Install locked Pulumi dependencies
+        run: uv sync --locked --python 3.13
+      - name: Test the stack with Pulumi mocks (no cloud access)
+        run: uv run --locked --with pytest pytest -q tests
+
   browser-tests:
     name: Playwright frontend unit and E2E tests
     runs-on: ubuntu-latest
