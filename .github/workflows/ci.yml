@@ -1,0 +1,86 @@
+name: Turbo CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  python-tests:
+    name: Backend lint, tests and >=70% coverage
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: extractions/setup-just@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+      - name: Install locked backend dependencies
+        run: uv sync --locked --python 3.13
+      - name: Run backend checks and enforce coverage
+        run: uv run --locked just ci
+      - name: Upload backend test and coverage reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-coverage-and-tests
+          path: |
+            coverage.xml
+            pytest-results.xml
+          if-no-files-found: warn
+
+  browser-tests:
+    name: Playwright frontend unit and E2E tests
+    runs-on: ubuntu-latest
+    container:
+      image: mcr.microsoft.com/playwright:v1.63.0-noble
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: src/app/frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: src/app/frontend/package-lock.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Install frontend dependencies
+        run: npm ci
+      - name: Execute browser tests
+        run: npm test
+      - name: Upload browser test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: |
+            src/app/frontend/playwright-report/
+            src/app/frontend/test-results/
+          if-no-files-found: ignore
+
+  docker-build:
+    name: Build MS4 API and frontend images
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build integrated API image
+        run: |
+          docker build -f src/app/api/Dockerfile.integrated \
+            -t turbo-api-ms4-ci src
+      - name: Build frontend image
+        run: |
+          docker build -f src/app/frontend/Dockerfile \
+            -t turbo-frontend-ms4-ci src/app/frontend

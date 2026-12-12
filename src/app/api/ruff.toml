@@ -1,0 +1,5 @@
+# Basic lint rules for the Turbo API: real errors (F) and style errors (E).
+line-length = 120
+
+[lint]
+select = ["E", "F"]

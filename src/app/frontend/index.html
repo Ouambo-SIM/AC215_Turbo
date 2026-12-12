@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Turbo - Model Health Dashboard</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+
+    <!-- Sidebar: the flow, step by step -->
+    <div class="sidebar">
+        <div class="logo-area"><div class="logo-icon"></div><span>Turbo</span></div>
+        <div class="nav-section-title">Flow</div>
+        <ol class="stepper" id="stepper">
+            <li class="step active" data-step="1"><span class="num">1</span>Upload model</li>
+            <li class="step" data-step="2"><span class="num">2</span>Evaluate</li>
+            <li class="step" data-step="3"><span class="num">3</span>Experiment</li>
+            <li class="step" data-step="4"><span class="num">4</span>Decide</li>
+            <li class="step" data-step="5"><span class="num">5</span>Final result</li>
+        </ol>
+        <div class="user-profile">
+            <div class="avatar">AM</div>
+            <div>
+                <div style="font-size: 0.875rem; font-weight:600;">Alex Morgan</div>
+                <div style="font-size: 0.75rem; color: var(--text-muted);">MLOps Engineer</div>
+            </div>
+        </div>
+    </div>
+
+    <div class="main-content">
+        <div class="top-navbar">
+            <div class="page-title"><h1>Model health</h1></div>
+            <div class="top-controls">
+                <button class="btn btn-primary" id="openUploadModalBtn">📤 Upload model</button>
+            </div>
+        </div>
+
+        <div class="dashboard-grid">
+            <div class="left-column">
+
+                <!-- Before any upload -->
+                <div class="card empty-state" id="emptyState">
+                    <div class="icon">📦</div>
+                    <h2>Upload a model to start</h2>
+                    <p class="muted">Turbo’s agent will check the data, look for drift, and recommend what to do.</p>
+                    <button class="btn btn-primary" id="emptyUploadBtn" style="margin-top:16px;">📤 Upload model</button>
+                </div>
+
+                <!-- While the agent is evaluating -->
+                <div class="card empty-state hidden" id="loadingState">
+                    <div class="spinner dark"></div>
+                    <h2 id="loadingTitle">Evaluating model…</h2>
+                    <p class="muted" id="loadingText">The agent is checking the data and looking for drift.</p>
+                </div>
+
+                <!-- After evaluation -->
+                <div id="evaluationView" class="hidden" style="display:flex; flex-direction:column; gap:24px;">
+                    <div class="status-summary-row">
+                        <div class="summary-card"><div class="label">Model version</div><div class="value" id="kpiModel">–</div></div>
+                        <div class="summary-card"><div class="label">Incident</div><div class="value" id="kpiIncident">–</div></div>
+                        <div class="summary-card"><div class="label">Findings</div><div class="value" id="kpiFindings">–</div></div>
+                        <div class="summary-card"><div class="label">Warnings</div><div class="value" id="kpiWarnings">–</div></div>
+                    </div>
+
+                    <div>
+                        <div class="dashboard-section-title">Summary</div>
+                        <div class="card"><p class="body-text" id="execSummary"></p></div>
+                    </div>
+
+                    <div>
+                        <div class="dashboard-section-title">Findings</div>
+                        <div class="card" id="findingsList"></div>
+                    </div>
+
+                    <div id="experimentsSection" class="hidden">
+                        <div class="dashboard-section-title">Experiment results</div>
+                        <div class="card" id="experimentsList"></div>
+                    </div>
+
+                    <div id="finalSection" class="hidden">
+                        <div class="dashboard-section-title">Final result</div>
+                        <div class="card final-card" id="finalCard"></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Right panel: recommendation + actions -->
+            <div class="right-panel" id="reportPanel">
+                <div class="panel-heading">Agent recommendation</div>
+                <div id="recEmpty" class="muted">The recommendation appears here after the model is evaluated.</div>
+                <div id="recBody" class="hidden" style="display:flex; flex-direction:column; gap:14px;">
+                    <div><span class="action-badge" id="recAction"></span></div>
+                    <p class="body-text" id="recSummary"></p>
+                    <div><div class="sub-title">Why</div><p class="muted" id="recRationale"></p></div>
+                    <div><div class="sub-title">Expected benefit</div><p class="muted" id="recBenefit"></p></div>
+                    <div><div class="sub-title">Risks</div><ul class="risk-list" id="recRisks"></ul></div>
+                    <div class="approval-tag" id="recApproval"></div>
+                </div>
+
+                <!-- Step 3: start the experiment -->
+                <div id="experimentControls" class="hidden no-print">
+                    <p class="muted" id="experimentHint" style="margin-bottom:8px;"></p>
+                    <button class="btn btn-primary btn-block" id="startExperimentBtn">🧪 Start experiment</button>
+                </div>
+
+                <!-- Step 4: approve / reject / re-run -->
+                <div id="decisionControls" class="hidden no-print">
+                    <div class="sub-title" style="margin-bottom:8px;">Your decision</div>
+                    <p class="muted" id="approvalHint" role="status" style="margin-bottom:10px;"></p>
+                    <div class="decision-row">
+                        <button class="btn btn-success" id="approveBtn">✅ Approve</button>
+                        <button class="btn btn-danger" id="rejectBtn">✖ Not approve</button>
+                        <button class="btn btn-outline full" id="rerunBtn">🔁 Re-run experiment</button>
+                    </div>
+                </div>
+
+                <button class="btn btn-outline btn-block no-print" id="printBtn">📄 Download report (PDF)</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Upload modal -->
+    <div class="modal-overlay" id="uploadModal">
+        <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="uploadTitle">
+            <button class="modal-close" id="closeUploadModalBtn" aria-label="Close">&times;</button>
+            <h2 id="uploadTitle" style="margin-bottom:8px; font-size:1.25rem; font-weight:700;">Upload the model to evaluate</h2>
+            <p class="muted" style="margin-bottom:20px;">A trained scikit-learn model. Turbo will evaluate it right after the upload.</p>
+            <div class="dropzone-container" id="dropzone" tabindex="0">
+                <div class="dropzone-icon">📦</div>
+                <div style="font-weight: 500; font-size:0.95rem; margin-bottom:4px;">Drag and drop the model file here</div>
+                <div class="muted">.joblib or .pkl · max 150MB</div>
+                <input type="file" id="fileInput" class="file-input" accept=".joblib,.pkl">
+            </div>
+            <div id="validationFeedback" class="validation-feedback-box"></div>
+            <div class="modal-footer">
+                <button class="btn btn-outline" id="cancelUploadBtn">Cancel</button>
+                <button class="btn btn-primary" id="submitUploadBtn" disabled>Upload and evaluate</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="toast-wrap" id="toastWrap" aria-live="polite"></div>
+
+    <!-- Scripts load in this order: each file uses what the ones above it define. -->
+    <script src="js/config.js"></script>
+    <script src="js/helpers.js"></script>
+    <script src="js/api.js"></script>
+    <script src="js/ui.js"></script>
+    <script src="js/render.js"></script>
+    <script src="js/flow.js"></script>
+    <script src="js/upload.js"></script>
+</body>
+</html>

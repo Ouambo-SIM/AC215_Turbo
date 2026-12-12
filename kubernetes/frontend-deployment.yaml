@@ -1,0 +1,55 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: turbo-frontend
+  namespace: turbo
+spec:
+  replicas: 1
+
+  strategy:
+    type: Recreate
+
+  selector:
+    matchLabels:
+      app: turbo-frontend
+
+  template:
+    metadata:
+      labels:
+        app: turbo-frontend
+
+    spec:
+      automountServiceAccountToken: false
+
+      containers:
+        - name: frontend
+          image: turbo-frontend:placeholder
+          imagePullPolicy: IfNotPresent
+
+          ports:
+            - containerPort: 80
+              name: http
+
+          env:
+            - name: API_UPSTREAM
+              value: "http://turbo-api:8080"
+
+          resources:
+            requests:
+              cpu: "25m"
+              memory: "32Mi"
+            limits:
+              cpu: "100m"
+              memory: "64Mi"
+
+          readinessProbe:
+            httpGet:
+              path: /
+              port: http
+            periodSeconds: 10
+
+          livenessProbe:
+            httpGet:
+              path: /
+              port: http
+            periodSeconds: 20

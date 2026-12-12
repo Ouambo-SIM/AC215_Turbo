@@ -1,0 +1,14 @@
+**/__pycache__/
+**/*.pyc
+**/.venv/
+**/.env
+**/.env.*
+**/artifacts/
+**/wandb/
+**/.pytest_cache/
+**/node_modules/
+**/*.ipynb
+**/*.joblib
+**/*.pkl
+**/*.zip
+**/screenshots/

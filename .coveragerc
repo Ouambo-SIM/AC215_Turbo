@@ -1,0 +1,14 @@
+[run]
+branch = True
+# Explicit source modules are supplied by `just coverage`; they match MS4 runtime.
+# Frontend JavaScript tests run separately in Playwright.
+omit =
+    */testing/*
+    */tests/*
+    */test_*.py
+    */__pycache__/*
+
+[report]
+show_missing = True
+skip_covered = True
+precision = 2

@@ -1,0 +1,18 @@
+version: 1
+customer_id: m5_demo
+source:
+  provider: supabase
+  table: sales_records
+  order_column: id
+  batch_size: 500
+  max_rows: 5000
+features:
+  mode: nested_lags
+  lag_count: 128
+  current: [wday, month, event_name_1, event_type_1, event_name_2, event_type_2, sell_price, day_of_month]
+  history: [Sales_Quantity, wday, month, year, event_name_1, event_type_1, event_name_2, event_type_2, snap_CA, snap_TX, snap_WI, sell_price, day_of_month]
+  numeric: [Sales_Quantity, wday, month, year, snap_CA, snap_TX, snap_WI, sell_price, day_of_month]
+  categorical: [event_name_1, event_type_1, event_name_2, event_type_2]
+  nonnegative: [sell_price]
+  exclude: [id, created_at]
+wandb_project: agentic-model-maintenance

@@ -1,0 +1,22 @@
+[project]
+name = "data-processor"
+version = "0.2.0"
+description = "Customer-configurable M5 preprocessing and trainer builder"
+requires-python = ">=3.13,<3.14"
+dependencies = [
+    "pandas>=2.2,<3.0",
+    "pydantic>=2.9,<3.0",
+    "PyYAML>=6.0,<7.0",
+    "scikit-learn>=1.5,<2.0",
+    "pyarrow>=17,<25",
+    "supabase>=2.34.1",
+    "dvc>=3,<4",
+    "wandb>=0.31.0",
+]
+
+[project.optional-dependencies]
+tracking = ["wandb>=0.18,<1.0"]
+cloud = ["google-cloud-storage>=2.18,<4.0"]
+
+[tool.uv]
+package = false

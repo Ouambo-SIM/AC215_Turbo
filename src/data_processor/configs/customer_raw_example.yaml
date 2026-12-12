@@ -1,0 +1,21 @@
+version: 1
+customer_id: customer_demo
+source:
+  provider: supabase
+  table: customer_sales
+  order_column: id
+  batch_size: 500
+  max_rows: 20000
+features:
+  mode: raw_timeseries
+  date_column: sales_date
+  group_columns: [store_id, product_id]
+  current: [price, store_id, product_id]
+  history: [units_sold, price]
+  lag_count: 7
+  target: units_sold
+  numeric: [units_sold, price]
+  categorical: [store_id, product_id]
+  nonnegative: [price, units_sold]
+  drop_incomplete_history: true
+wandb_project: agentic-model-maintenance
