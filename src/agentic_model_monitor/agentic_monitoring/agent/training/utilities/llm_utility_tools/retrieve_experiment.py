@@ -1,6 +1,7 @@
 import os
 import json
 import tempfile
+import time
 from pathlib import Path
 import joblib
 from google.cloud import storage
@@ -10,6 +11,31 @@ import pandas as pd
 import wandb
 
 from agents import function_tool
+
+
+def _download_wandb_file_with_retry(run, table_path, **kwargs):
+    """Retry transient W&B communication failures during file retrieval."""
+    delays = (1, 2)
+
+    for attempt in range(len(delays) + 1):
+        try:
+            return run.file(table_path).download(**kwargs)
+        except wandb.errors.CommError as exc:
+            message = str(exc).lower()
+            transient = any(
+                phrase in message
+                for phrase in (
+                    "busy",
+                    "timed out",
+                    "timeout",
+                    "temporarily unavailable",
+                )
+            )
+
+            if not transient or attempt == len(delays):
+                raise
+
+            time.sleep(delays[attempt])
 
 
 def get_experiment_results(experiment_id: str) -> tuple[dict, pd.DataFrame]:
@@ -64,9 +90,11 @@ def get_experiment_results(experiment_id: str) -> tuple[dict, pd.DataFrame]:
     # 5. Download table
     with tempfile.TemporaryDirectory() as temp_dir:
 
-        downloaded_file = run.file(table_path).download(
+        downloaded_file = _download_wandb_file_with_retry(
+            run,
+            table_path,
             root=temp_dir,
-            replace=True
+            replace=True,
         )
 
         table_data = json.loads(
