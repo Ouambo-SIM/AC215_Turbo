@@ -64,7 +64,55 @@ def test_response_with_verified_rmse_improvement():
     assert rmse.improvement_pct == pytest.approx(25.0)
     bias = next(x for x in summary.metric_comparison if x.metric == "bias")
     assert bias.improvement_pct is None
-    assert result.recommendation.action == "RUN_EXPERIMENT"
+    assert result.recommendation.action == "REQUEST_HUMAN_REVIEW"
+    assert result.recommendation.requires_approval is True
+    assert "production RMSE 2.0000" in result.recommendation.rationale
+    assert "candidate RMSE 1.5000" in result.recommendation.rationale
+    assert "25.0%" in result.recommendation.expected_benefit
+    assert "unavailable" not in result.executive_summary.lower()
+
+
+def test_verified_comparison_overrides_stale_llm_no_reference_claim():
+    stale = narrative()
+    stale.executive_summary = "No reliable baseline reference is available."
+    stale.recommendation = Recommendation(
+        action="REQUEST_HUMAN_REVIEW", summary="Reference unavailable",
+        rationale="No reliable baseline comparison exists",
+        expected_benefit="Not measured", requires_approval=False,
+    )
+    result = build_agent_response(
+        stale, make_context({"baseline": {"rmse": 4.3799}, "candidate": {"rmse": 3.1780}})
+    )
+    assert "unavailable" not in result.executive_summary.lower()
+    assert "unavailable" not in result.recommendation.summary.lower()
+    assert "27.4%" in result.recommendation.expected_benefit
+    assert result.recommendation.requires_approval is True
+
+
+def test_verified_no_improvement_keeps_current_model():
+    result = build_agent_response(
+        narrative(), make_context({"baseline": {"rmse": 4.0}, "candidate": {"rmse": 4.0}})
+    )
+    assert result.recommendation.action == "CONTINUE_MONITORING"
+    assert result.recommendation.requires_approval is False
+    assert "did not reduce" in result.recommendation.rationale
+    assert "not improve" in result.executive_summary
+
+
+def test_verified_worse_candidate_keeps_current_model():
+    result = build_agent_response(
+        narrative(), make_context({"baseline": {"rmse": 4.0}, "candidate": {"rmse": 6.0}})
+    )
+    assert result.recommendation.action == "CONTINUE_MONITORING"
+    assert result.recommendation.requires_approval is False
+
+
+def test_improved_candidate_missing_artifact_is_not_promotable():
+    ctx = make_context({"baseline": {"rmse": 4.0}, "candidate": {"rmse": 3.0}})
+    ctx.training_results["exp-1"].model_gcs_uri = None
+    result = build_agent_response(narrative(), ctx)
+    assert result.recommendation.requires_approval is False
+    assert "blocked" in result.recommendation.expected_benefit
 
 
 @pytest.mark.parametrize("evaluation", [None, {"error": "evaluation failed"}])

@@ -20,7 +20,11 @@ function renderEvaluation(r) {
     $("kpiFindings").textContent = findings.length;
     $("kpiWarnings").textContent = warnings;
     $("kpiWarnings").style.color = warnings ? "var(--warning)" : "var(--success)";
-    $("execSummary").textContent = r.executive_summary || "No summary.";
+    // Experiment metrics are computed after the LLM's initial narrative. Give
+    // verified comparison evidence precedence, including on saved old reports.
+    const outcome = verifiedExperimentPresentation(r, state.decision);
+    $("execSummary").textContent = outcome?.summary || r.executive_summary || "No summary.";
+    $("recommendationHeading").textContent = outcome ? "Verified experiment outcome" : "Agent recommendation";
 
     $("findingsList").innerHTML = findings.length ? findings.map((f) => `
         <div class="finding">
@@ -32,7 +36,7 @@ function renderEvaluation(r) {
             </div>
         </div>`).join("") : '<p class="muted">No findings.</p>';
 
-    renderRecommendation(r.recommendation || {});
+    renderRecommendation(outcome?.recommendation || r.recommendation || {});
     renderExperiments(r.experiments || []);
 }
 
@@ -46,8 +50,90 @@ function renderRecommendation(rec) {
     $("recBenefit").textContent = rec.expected_benefit ||
         "Not measured. A verified baseline–candidate comparison is required.";
     $("recRisks").innerHTML = (rec.risks || []).map((x) => `<li>${esc(x)}</li>`).join("") || "<li>None listed</li>";
-    $("recApproval").textContent = rec.requires_approval ? "⚠️ Requires human approval" : "No approval required";
-    $("recApproval").style.color = rec.requires_approval ? "var(--warning)" : "var(--text-muted)";
+    $("recApproval").textContent = rec.approval_status ||
+        (rec.requires_approval ? "⚠️ Requires human approval" : "No approval required");
+    $("recApproval").style.color = rec.approval_status && rec.approval_status.includes("completed")
+        ? "var(--success)" : rec.requires_approval ? "var(--warning)" : "var(--text-muted)";
+}
+
+// A persisted agent narrative can predate the final Python model comparison.
+// Never show a stale "reference unavailable" claim when that comparison exists.
+// This is an evidence-derived display, NOT a second LLM decision or an approval.
+function verifiedExperimentPresentation(result, decision) {
+    const eligible = (result?.experiments || []).flatMap((e) => {
+        if (!e || failed(e) || !Array.isArray(e.metric_comparison)) return [];
+        const rmse = e.metric_comparison.find((m) =>
+            String(m.metric).toLowerCase() === "rmse" &&
+            Number.isFinite(m.baseline) && Number.isFinite(m.candidate) &&
+            m.baseline >= 0 && m.candidate >= 0);
+        if (!rmse) return [];
+        return [{ rmse, artifact: typeof e.artifact_ref === "string" && e.artifact_ref.startsWith("gs://") }];
+    });
+    if (!eligible.length) return null;
+
+    const { rmse, artifact } = eligible.sort((a, b) => a.rmse.candidate - b.rmse.candidate)[0];
+    const better = rmse.candidate < rmse.baseline;
+    const pct = rmse.baseline > 0
+        ? (rmse.baseline - rmse.candidate) / rmse.baseline * 100 : null;
+    const measured = `Verified same-dataset comparison: production RMSE ${rmse.baseline.toFixed(4)}; ` +
+        `candidate RMSE ${rmse.candidate.toFixed(4)}.`;
+    const reduction = pct === null ? "a lower RMSE" : `${pct.toFixed(1)}% lower RMSE`;
+    const risks = ["Past evaluation performance does not guarantee future results."];
+
+    if (decision === "approve" && better && artifact) return {
+        summary: measured + ` Candidate achieved ${reduction} and was promoted following human approval.`,
+        recommendation: {
+            action: "CONTINUE_MONITORING", summary: "Improved candidate approved and promoted.",
+            rationale: measured + " The human approval step was completed.",
+            expected_benefit: `Observed ${reduction} on the evaluation dataset.`, risks,
+            requires_approval: false, approval_status: "✓ Human approval completed — candidate promoted",
+        },
+    };
+    if (decision === "reject") return {
+        summary: measured + " Human reviewer retained the current production model.",
+        recommendation: {
+            action: "CONTINUE_MONITORING", summary: "Current production model retained by human decision.",
+            rationale: measured + " The candidate was not promoted.",
+            expected_benefit: "No replacement was made.", risks,
+            requires_approval: false, approval_status: "Human review completed — current model kept",
+        },
+    };
+    if (decision === "not_promoted") return {
+        summary: measured + " Approval was attempted, but promotion did not complete.",
+        recommendation: {
+            action: "REQUEST_HUMAN_REVIEW", summary: "Model promotion did not complete.",
+            rationale: measured + " The existing production model remains active.",
+            expected_benefit: "No production change was verified.", risks,
+            requires_approval: false, approval_status: "Promotion incomplete — review required",
+        },
+    };
+    if (better && artifact) return {
+        summary: measured + ` Candidate achieved ${reduction}. Human approval is required before promotion.`,
+        recommendation: {
+            action: "REQUEST_HUMAN_REVIEW", summary: "Candidate improved RMSE; request human approval.",
+            rationale: measured + " The candidate model artifact reference is present.",
+            expected_benefit: `Observed ${reduction} on the shared evaluation dataset.`, risks,
+            requires_approval: true,
+        },
+    };
+    if (better) return {
+        summary: measured + " Candidate improved RMSE, but its model artifact is unavailable; promotion is blocked.",
+        recommendation: {
+            action: "REQUEST_HUMAN_REVIEW", summary: "Candidate improvement measured, but artifact missing.",
+            rationale: measured + " No promotable candidate model artifact was returned.",
+            expected_benefit: "Improvement measured; promotion unavailable without artifact.", risks,
+            requires_approval: false, approval_status: "Approval unavailable — artifact missing",
+        },
+    };
+    return {
+        summary: measured + " Candidate did not improve RMSE. Keep current production model.",
+        recommendation: {
+            action: "CONTINUE_MONITORING", summary: "Comparison complete; keep the current model.",
+            rationale: measured + " The candidate did not reduce RMSE.",
+            expected_benefit: "No verified accuracy improvement.", risks,
+            requires_approval: false, approval_status: "No improvement — keep current model",
+        },
+    };
 }
 
 // Experiment summaries: read the common field names, show anything else as key/value.

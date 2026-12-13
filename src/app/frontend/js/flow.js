@@ -138,13 +138,15 @@ async function decide(decision) {
         // Each agent run has its own incident id: use the experiment run's id
         const incidentId = (state.experiment || state.evaluation).incident_id;
         const r = await backend.decide(incidentId, best?.experiment_id, decision);
-        state.decision = decision;
-        t.close();
         const notPromoted = decision === "approve" && r.model_promoted === false;
+        state.decision = notPromoted ? "not_promoted" : decision;
+        t.close();
         toast(notPromoted ? "Approval saved, but the candidate model file was not found."
             : decision === "approve" ? "Approved." : "Not approved. Current model kept.",
             notPromoted ? "error" : "success");
         $("decisionControls").classList.add("hidden");
+        // Immediately reflect the completed human decision in the report / PDF.
+        renderEvaluation(state.experiment);
         renderFinal(notPromoted ? "reject" : decision, r.production_model_version || state.modelVersion, notPromoted);
         setStep(6);
     } catch (e) {

@@ -236,6 +236,10 @@ class MonitoringAgent:
                 "Produce the structured output now.\n"
                 + "Incident: " + json.dumps(incident_context, default=str)[:1200]
                 + "\nExperiment outcome: " + json.dumps(tool_output, default=str)[:4500]
+                + "\nVerified same-dataset comparison (source of truth): "
+                + json.dumps(runtime_context.evaluation_results.get(tool_output["experiment_id"], {}), default=str)[:2000]
+                + "\nIf RMSE is measured above, do NOT claim that the baseline "
+                  "comparison is unavailable. Human approval is separate from evaluation."
             )
             result = Runner.run_sync(
                 summary_agent, prompt, context=runtime_context, max_turns=2

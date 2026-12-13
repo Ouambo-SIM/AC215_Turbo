@@ -114,7 +114,9 @@ async function installFakeApi(page, opts = {}) {
     if (method === "GET" && path === "/jobs/job-eval") return json({ status: "done", result: EVALUATION });
     if (method === "GET" && path === "/jobs/job-failed") return json({ status: "error", error: "The run stopped reporting progress (its worker was restarted or stopped). Start it again." });
     if (method === "GET" && path === "/jobs/job-exp") {
-      return json({ status: "done", result: experimentResult(opts.experiment || GOOD_EXPERIMENT) });
+      return json({ status: "done", result: {
+        ...experimentResult(opts.experiment || GOOD_EXPERIMENT), ...(opts.experimentNarrative || {}),
+      } });
     }
     if (method === "POST" && path === "/decisions") {
       const approved = body.decision === "approve";

@@ -1,4 +1,6 @@
 
+from math import isfinite
+
 from .schemas.agent_response_spec import (
     AgentResponse,
     AgentNarrative,
@@ -90,6 +92,21 @@ def build_agent_response(
         )
 
     recommendation = narrative.recommendation
+    executive_summary = narrative.executive_summary
+
+    # The summary agent may run before (or without seeing) the deterministic
+    # same-dataset comparison. The verified Python metrics, not LLM prose,
+    # determine the final recommendation in the persisted API/PDF response.
+    verified_comparisons = []
+    for experiment in experiments:
+        rmse_rows = [
+            row for row in experiment.metric_comparison
+            if row.metric.lower() == "rmse"
+            and isfinite(row.baseline) and isfinite(row.candidate)
+            and row.baseline >= 0 and row.candidate >= 0
+        ]
+        if rmse_rows:
+            verified_comparisons.append((experiment, rmse_rows[0]))
 
     if evaluation_incomplete:
         recommendation = Recommendation(
@@ -106,6 +123,66 @@ def build_agent_response(
             risks=["Candidate performance is unverified; promotion is blocked."],
             requires_approval=True,
         )
+        executive_summary = (
+            "Training finished, but a reliable baseline–candidate evaluation "
+            "is unavailable. Promotion is blocked until the comparison succeeds."
+        )
+    elif verified_comparisons:
+        experiment, rmse = min(
+            verified_comparisons, key=lambda pair: pair[1].candidate
+        )
+        has_artifact = bool(
+            experiment.artifact_ref and experiment.artifact_ref.startswith("gs://")
+        )
+        improved = rmse.candidate < rmse.baseline
+        change_pct = (
+            (rmse.baseline - rmse.candidate) / rmse.baseline * 100
+            if rmse.baseline > 0 else None
+        )
+        measured = (
+            f"Verified same-dataset comparison: production RMSE {rmse.baseline:.4f}; "
+            f"candidate RMSE {rmse.candidate:.4f}."
+        )
+        if improved and has_artifact:
+            benefit = (
+                f"Observed RMSE reduction of {change_pct:.1f}% on the "
+                "shared evaluation dataset."
+            )
+            recommendation = Recommendation(
+                action="REQUEST_HUMAN_REVIEW",
+                summary="Candidate improved RMSE; human review required before promotion.",
+                rationale=measured + " A candidate model artifact reference is present.",
+                expected_benefit=benefit,
+                risks=[
+                    "Historical evaluation does not guarantee future performance.",
+                    "Production replacement requires explicit human approval.",
+                ],
+                requires_approval=True,
+            )
+            executive_summary = (
+                measured + f" Candidate improved RMSE by {change_pct:.1f}%. "
+                "Promotion is eligible for a human decision, not automatic."
+            )
+        elif improved:
+            recommendation = Recommendation(
+                action="REQUEST_HUMAN_REVIEW",
+                summary="Candidate RMSE improved, but no promotable artifact is available.",
+                rationale=measured + " The candidate artifact is missing.",
+                expected_benefit="Improvement was measured, but promotion is blocked.",
+                risks=["Cannot promote a candidate without its saved model artifact."],
+                requires_approval=False,
+            )
+            executive_summary = measured + " Promotion blocked: candidate artifact unavailable."
+        else:
+            recommendation = Recommendation(
+                action="CONTINUE_MONITORING",
+                summary="Comparison complete; retain the current production model.",
+                rationale=measured + " The candidate did not reduce RMSE.",
+                expected_benefit="No verified RMSE improvement was measured.",
+                risks=["Replacing production with this candidate may reduce accuracy."],
+                requires_approval=False,
+            )
+            executive_summary = measured + " Candidate did not improve RMSE; keep production."
 
     # Always surface verified, deterministic production accuracy measurements
     # in the dashboard, even if the LLM narrative omits them.
@@ -139,7 +216,7 @@ def build_agent_response(
     return AgentResponse(
         incident_id=context.incident,
         model_version=context.memory.model_version,
-        executive_summary=narrative.executive_summary,
+        executive_summary=executive_summary,
         findings=findings,
         experiments=experiments,
         plots=narrative.plots,
