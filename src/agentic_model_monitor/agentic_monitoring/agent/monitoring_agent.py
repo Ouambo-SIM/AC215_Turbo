@@ -246,6 +246,7 @@ class MonitoringAgent:
             from .evaluation_evidence import summarize_evaluation_evidence
 
             evidence = summarize_evaluation_evidence(runtime_context)
+            runtime_context.monitoring_evidence = evidence
             print("Evaluation evidence ready; drift features tested:",
                   evidence["sampled_drift"]["eligible_features_tested"], flush=True)
             eval_agent = Agent[MonitoringContext](
@@ -254,15 +255,17 @@ class MonitoringAgent:
                 instructions=(
                     "Produce one structured AgentNarrative using ONLY the supplied diagnostic evidence. "
                     "Do not call tools or request additional observations. "
-                    "Do not claim any training experiment ran. Never invent MAE, WAPE, "
-                    "RMSE, measured model degradation, or unsampled feature drift. "
+                    "Do not claim any training experiment ran. Use MAE, WAPE, bias, "
+                    "RMSE, or degradation only when supplied as measured model_performance evidence. "
+                    "Never invent missing metrics or unsampled feature drift. "
                     "Explain missing or limited evidence and explicitly distinguish "
                     "statistical drift from demonstrated performance degradation. "
                     "Choose a cautious recommendation: CONTINUE_MONITORING, REPAIR_DATA, "
                     "RUN_EXPERIMENT, or REQUEST_HUMAN_REVIEW as justified by actual evidence. "
                     "Output a valid AgentNarrative with executive_summary, findings, "
                     "plots (usually empty), recommendation and evidence_refs. "
-                    "Only cite available evidence sections: data_profile and sampled_drift. "
+                    "Only cite available evidence sections: data_profile, sampled_drift, "
+                    "and model_performance when measured. "
                     "The evaluation phase never starts training."
                 ),
                 tools=[],

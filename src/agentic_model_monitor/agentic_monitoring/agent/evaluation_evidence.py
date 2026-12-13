@@ -9,6 +9,10 @@ import math
 import pandas as pd
 from scipy.stats import ks_2samp
 
+from .production_performance import (
+    PerformanceEvidenceUnavailable, measure_production_performance,
+)
+
 
 def summarize_evaluation_evidence(ctx, max_features: int = 12) -> dict:
     df = ctx.data
@@ -50,9 +54,15 @@ def summarize_evaluation_evidence(ctx, max_features: int = 12) -> dict:
             "results": [],
             "limitation": None,
         },
-        "model_performance": "Not calculated: this quick evaluation does not validate prediction/label alignment or MAE",
+        "model_performance": {"status": "unavailable", "reason": "Not calculated"},
         "training_experiments": "None initiated by evaluation stage",
     }
+    # Actual fitted production-model inference: read-only, no training or writes.
+    # Failure is nonfatal: feature-drift diagnostics must remain available.
+    try:
+        evidence["model_performance"] = measure_production_performance(model, df)
+    except PerformanceEvidenceUnavailable as exc:
+        evidence["model_performance"] = {"status": "unavailable", "reason": str(exc)[:450]}
     drift = evidence["sampled_drift"]
     if "created_at" not in df.columns:
         drift["limitation"] = "No created_at column; cannot order historical vs recent observations reliably"

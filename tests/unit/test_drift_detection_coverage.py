@@ -10,6 +10,9 @@ import pytest
 from agents import RunContextWrapper
 from agents.tool_context import ToolContext
 
+from agentic_monitoring.agent.production_performance import (
+    measure_production_performance, PerformanceEvidenceUnavailable,
+)
 from agentic_monitoring.agent.tools.drift_detect import (
     split_data,
     detect_data_drift,
@@ -28,11 +31,11 @@ def frame(values, category=None):
     })
 
 
-def invoke(tool, data, **kwargs):
+def invoke(tool, data, model=None, **kwargs):
     """Invoke the registered tool with proper SDK context, offline."""
     arguments = json.dumps(kwargs)
     run_ctx = RunContextWrapper(
-        context=SimpleNamespace(data=data)
+        context=SimpleNamespace(data=data, reference_model=model)
     )
     tool_ctx = ToolContext.from_agent_context(
         run_ctx,
@@ -158,74 +161,54 @@ def degradation_frame(reference_error, current_error):
     n = 90
     actual = np.full(n, 100.0)
     error = np.array(
-        [reference_error] * 60 +
-        [current_error] * 30,
+        [reference_error] * 60 + [current_error] * 30,
         dtype=float,
     )
     return pd.DataFrame({
-        "created_at": pd.date_range(
-            "2026-01-01", periods=n, freq="h"
-        ),
-        "Sales_Quantity_lag1": actual,
-        "sales_quantity": actual - error,
+        "created_at": pd.date_range("2026-01-01", periods=n, freq="h"),
+        "sales_quantity": actual,
+        "forecast_input": actual - error,
     })
 
 
+class ProductionPredictor:
+    feature_names_in_ = np.array(["forecast_input"])
+
+    def predict(self, X):
+        return X["forecast_input"].to_numpy(dtype=float)
+
+
 def test_detects_model_degradation():
-    data = degradation_frame(
-        reference_error=1,
-        current_error=10,
-    )
-
-    result = invoke(
-        detect_model_degradation,
-        data,
-    )
-
+    result = invoke(detect_model_degradation, degradation_frame(1, 10), model=ProductionPredictor())
     assert result["reference"]["mae"] == pytest.approx(1)
     assert result["current"]["mae"] == pytest.approx(10)
     assert result["mae_change_pct"] == pytest.approx(900)
     assert result["p_value"] < 0.05
+    assert result["performance_degraded"] is True
 
 
 def test_no_model_degradation_when_errors_constant():
-    data = degradation_frame(
-        reference_error=2,
-        current_error=2,
-    )
-
-    result = invoke(
-        detect_model_degradation,
-        data,
-    )
-
+    result = invoke(detect_model_degradation, degradation_frame(2, 2), model=ProductionPredictor())
     assert result["reference"]["mae"] == pytest.approx(2)
     assert result["current"]["mae"] == pytest.approx(2)
     assert result["mae_change_pct"] == pytest.approx(0)
+    assert result["performance_degraded"] is False
 
 
-def test_rejects_missing_prediction_column(capsys):
-    data = degradation_frame(1, 2).drop(
-        columns=["sales_quantity"]
-    )
-
-    response = invoke(detect_model_degradation, data)
-    assert isinstance(response, str)
-    assert "missing required columns" in capsys.readouterr().out
+def test_rejects_missing_observed_labels():
+    data = degradation_frame(1, 2).drop(columns=["sales_quantity"])
+    with pytest.raises(PerformanceEvidenceUnavailable, match="Missing monitoring columns"):
+        measure_production_performance(ProductionPredictor(), data)
 
 
-def test_rejects_insufficient_reference_samples(capsys):
+def test_rejects_insufficient_reference_samples():
     data = degradation_frame(1, 2).iloc[-40:]
-
-    response = invoke(detect_model_degradation, data)
-    assert isinstance(response, str)
-    assert "insufficient samples" in capsys.readouterr().out
+    with pytest.raises(PerformanceEvidenceUnavailable, match="Need at least 60"):
+        measure_production_performance(ProductionPredictor(), data)
 
 
-def test_rejects_non_finite_prediction_values(capsys):
+def test_rejects_non_finite_observed_values():
     data = degradation_frame(1, 2)
     data.loc[0, "sales_quantity"] = np.inf
-
-    response = invoke(detect_model_degradation, data)
-    assert isinstance(response, str)
-    assert "missing or non-finite values" in capsys.readouterr().out
+    with pytest.raises(PerformanceEvidenceUnavailable, match="non-finite"):
+        measure_production_performance(ProductionPredictor(), data)

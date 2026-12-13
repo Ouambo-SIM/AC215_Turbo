@@ -23,7 +23,7 @@ def test_missing_feature_reported_without_claiming_performance():
     assert profile["production_feature_compatible"] is False
     assert profile["missing_production_feature_examples"] == ["absent_feature"]
     assert profile["total_missing_cells"] == 1
-    assert "Not calculated" in result["model_performance"]
+    assert result["model_performance"]["status"] == "unavailable"
     assert result["sampled_drift"]["eligible_features_tested"] == 0
 
 

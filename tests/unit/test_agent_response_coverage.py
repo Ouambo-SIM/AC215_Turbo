@@ -81,3 +81,31 @@ def test_unshared_metric_is_skipped_and_zero_baseline_is_safe():
     response = build_agent_response(narrative(), make_context(evaluation))
     assert len(response.experiments[0].metric_comparison) == 1
     assert response.experiments[0].metric_comparison[0].improvement_pct is None
+
+
+def test_real_production_performance_is_always_visible_in_findings():
+    from agentic_monitoring.agent.production_performance import measure_production_performance
+    import numpy as np
+
+    class Model:
+        feature_names_in_ = np.asarray(["model_input"])
+        def predict(self, X):
+            return X["model_input"].to_numpy(dtype=float)
+
+    rows = pd.DataFrame({
+        "created_at": pd.date_range("2026-01-01", periods=90, freq="h"),
+        "sales_quantity": [100.0] * 90,
+        "model_input": [99.0] * 60 + [90.0] * 30,
+    })
+    ctx = make_context()
+    ctx.training_results.clear()  # This is the monitoring, not training, path.
+    ctx.monitoring_evidence = {
+        "model_performance": measure_production_performance(Model(), rows)
+    }
+    response = build_agent_response(narrative(), ctx)
+    findings = [x for x in response.findings if x.category == "production_model_performance"]
+    assert len(findings) == 1
+    assert findings[0].severity == "warning"
+    assert "recent MAE 10.000" in findings[0].summary
+    assert "recent WAPE 10.0%" in findings[0].summary
+    assert "model_performance" in response.evidence_refs

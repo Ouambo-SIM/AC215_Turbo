@@ -3,6 +3,7 @@ from .schemas.agent_response_spec import (
     AgentResponse,
     AgentNarrative,
     Recommendation,
+    Finding,
 )
 from .schemas.experiment_spec import (
     ExperimentSummary,
@@ -106,13 +107,42 @@ def build_agent_response(
             requires_approval=True,
         )
 
+    # Always surface verified, deterministic production accuracy measurements
+    # in the dashboard, even if the LLM narrative omits them.
+    findings = list(narrative.findings)
+    evidence_refs = list(narrative.evidence_refs)
+    performance = context.monitoring_evidence.get("model_performance", {})
+    if isinstance(performance, dict) and performance.get("status") == "measured":
+        earlier, recent = performance["reference"], performance["current"]
+        change = performance.get("mae_change_pct")
+        trend = (f"; MAE change {change:+.1f}%" if change is not None
+                 else "; MAE relative change undefined (perfect historical fit)")
+        wape = recent["wape"]
+        wape_text = f"{wape:.1%}" if wape is not None else "undefined"
+        findings.append(Finding(
+            category="production_model_performance",
+            severity="warning" if performance["performance_degraded"] else "info",
+            summary=(
+                f"Measured production predictions vs observed sales: "
+                f"historical MAE {earlier['mae']:.3f}, recent MAE {recent['mae']:.3f}"
+                f"{trend}; recent WAPE "
+                f"{wape_text}, "
+                f"bias {recent['bias']:+.3f}. "
+                f"Residual KS p={performance['p_value']:.4g}. "
+                "Performance monitoring is observational; verify forecast-label alignment."
+            ),
+            evidence_refs=["model_performance"],
+        ))
+        if "model_performance" not in evidence_refs:
+            evidence_refs.append("model_performance")
+
     return AgentResponse(
         incident_id=context.incident,
         model_version=context.memory.model_version,
         executive_summary=narrative.executive_summary,
-        findings=narrative.findings,
+        findings=findings,
         experiments=experiments,
         plots=narrative.plots,
         recommendation=recommendation,
-        evidence_refs=narrative.evidence_refs,
+        evidence_refs=evidence_refs,
     )

@@ -111,101 +111,23 @@ Statistical significance alone does not establish operational impact.
 @function_tool
 def detect_model_degradation(
     ctx: RunContextWrapper[MonitoringContext],
-    # data: pd.DataFrame,
     degradation_threshold: float = 0.15,
     alpha: float = 0.05,
     min_samples: int = 30,
 ) -> dict:
-    """Evaluate whether the production model's predictive performance
-has deteriorated compared with historical performance.
+    """Measure production-model degradation using actual labels and predictions.
 
-Use this tool when monitoring model quality or investigating
-potential concept drift. It compares reference and current MAE,
-WAPE, and prediction bias, and tests for changes in residual
-distributions using the Kolmogorov-Smirnov test.
+    Calls the fitted production model on the monitoring feature rows (never
+    substitutes a lag feature for a label or treats sales as predictions).
+    Returns MAE, WAPE, bias, RMSE, temporal change, and residual KS evidence.
+    Requires observed sales_quantity for the corresponding forecast rows.
+    """
+    from ..production_performance import measure_production_performance
 
-Returns performance metrics, relative MAE degradation, residual
-drift evidence, and a possible concept drift indicator.
-
-Requires actual target values and corresponding predictions.
-A residual distribution change is not definitive proof of concept drift.
-"""
-    target_col: str = "Sales_Quantity_lag1"
-    prediction_col: str = "sales_quantity"
-    data = ctx.context.data
-    reference_df, current_df = split_data(data)
-
-    def calculate_metrics(df):
-        y = df[target_col].to_numpy(dtype=float)
-        pred = df[prediction_col].to_numpy(dtype=float)
-
-        errors = y - pred
-
-        return {
-            "mae": float(np.mean(np.abs(errors))),
-            "wape": (
-                float(np.sum(np.abs(errors)) / np.sum(np.abs(y)))
-                if np.sum(np.abs(y)) > 0 else None
-            ),
-            "bias": float(np.mean(errors)),
-            "errors": errors,
-        }
-
-    # Validate input
-    for name, df in [
-        ("reference", reference_df),
-        ("current", current_df),
-    ]:
-        if not {target_col, prediction_col}.issubset(df.columns):
-            print('missing required columns')
-            raise ValueError(f"{name}: missing required columns")
-
-        if len(df) < min_samples:
-            print('insufficient samples')
-            raise ValueError(f"{name}: insufficient samples")
-
-        if not np.isfinite(
-            df[[target_col, prediction_col]].to_numpy(dtype=float)
-        ).all():
-            print('missing or non-finite values')
-            raise ValueError(f"{name}: missing or non-finite values")
-
-    ref = calculate_metrics(reference_df)
-    cur = calculate_metrics(current_df)
-
-    # Relative MAE increase
-    if ref["mae"] == 0:
-        mae_change = 0.0 if cur["mae"] == 0 else float("inf")
-    else:
-        mae_change = (cur["mae"] - ref["mae"]) / ref["mae"]
-
-    performance_degraded = mae_change > degradation_threshold
-
-    # Statistical test on residual distributions
-    ks_stat, p_value = ks_2samp(
-        ref["errors"],
-        cur["errors"]
+    return measure_production_performance(
+        ctx.context.reference_model,
+        ctx.context.data,
+        degradation_threshold=degradation_threshold,
+        alpha=alpha,
+        min_samples=min_samples,
     )
-
-    residual_drift = bool(p_value < alpha)
-
-    return {
-        "reference": {
-            "mae": ref["mae"],
-            "wape": ref["wape"],
-            "bias": ref["bias"],
-        },
-        "current": {
-            "mae": cur["mae"],
-            "wape": cur["wape"],
-            "bias": cur["bias"],
-        },
-        "mae_change_pct": float(mae_change * 100),
-        # "performance_degraded": bool(performance_degraded),
-        # "residual_drift": residual_drift,
-        # "possible_concept_drift": bool(
-        #     performance_degraded and residual_drift
-        # ),
-        "ks_statistic": float(ks_stat),
-        "p_value": float(p_value),
-    }

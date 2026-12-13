@@ -21,6 +21,7 @@ class MonitoringContext:
     incident: str
     memory: IncidentMemory
     reference_model: object | None = None
+    monitoring_evidence: dict = field(default_factory=dict)
 
     training_results: dict[str, TrainingResult] = field(
         default_factory=dict
