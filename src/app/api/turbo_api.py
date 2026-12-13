@@ -793,9 +793,40 @@ def list_models(user: dict = Depends(auth.current_user)):
 # ---------------------------------------------------------------------------
 # Evaluations, experiments, jobs
 # ---------------------------------------------------------------------------
+# EVERFIT_ENCRYPTION_GUARD_V1
+def _verify_workspace_credentials(user: dict) -> None:
+    """Fail before launching cloud work if credentials need reconnecting."""
+    from everfit.security import decrypt_secret
+
+    workspace = _workspace(user)
+    ciphertext = workspace.get("db_key_ciphertext")
+
+    if not ciphertext:
+        raise HTTPException(
+            409, "Connect your database before starting this operation."
+        )
+
+    encryption_key = os.environ.get("EVERFIT_ENCRYPTION_KEY", "")
+    if not encryption_key:
+        raise HTTPException(
+            503, "Database connection service is unavailable."
+        )
+
+    try:
+        decrypt_secret(ciphertext, encryption_key)
+    except Exception:
+        raise HTTPException(
+            409,
+            "Your saved database connection needs to be refreshed. "
+            "Open workspace settings, re-enter your Supabase "
+            "credential, save the connection, and try again.",
+        ) from None
+
+
 @app.post("/evaluations")
 def start_evaluation(user: dict = Depends(auth.current_user)):
     """Runs the agent on the workspace's data and reference model."""
+    _verify_workspace_credentials(user)
     return _start_job(user, "evaluation")
 
 
@@ -811,6 +842,7 @@ def start_experiment(request: ExperimentRequest | None = None, user: dict = Depe
         raise HTTPException(400, "Invalid incident_id")
     if incident and not store().job_has_incident(user["id"], incident):
         raise HTTPException(404, "Unknown incident.")
+    _verify_workspace_credentials(user)
     return _start_job(user, "experiment", source_incident_id=incident)
 
 

@@ -233,6 +233,12 @@ def sync_secret(project: str, name: str, value: str, member: str, run=subprocess
         status = "created"
     current = _gcloud(["secrets", "versions", "access", "latest", f"--secret={name}",
                        f"--project={project}"], run)
+    if name == "everfit-encryption-key" and status != "created":
+        if current.returncode != 0 or current.stdout != value:
+            raise ConfigError(
+                "Refusing to replace the existing encryption key."
+            )
+
     if current.returncode != 0 or current.stdout != value:
         _gcloud(["secrets", "versions", "add", name, f"--project={project}", "--data-file=-",
                  "--quiet"], run, input=value, check=True)
@@ -240,7 +246,8 @@ def sync_secret(project: str, name: str, value: str, member: str, run=subprocess
         listed = _gcloud(["secrets", "versions", "list", name, f"--project={project}",
                           "--filter=state=ENABLED", "--sort-by=~createTime", "--format=value(name)"],
                          run, check=True)
-        for old in [v for v in listed.stdout.split() if v][1:]:
+        for old in ([] if name == "everfit-encryption-key"
+                    else [v for v in listed.stdout.split() if v][1:]):
             _gcloud(["secrets", "versions", "destroy", old.rsplit("/", 1)[-1], f"--secret={name}",
                      f"--project={project}", "--quiet"], run, check=True)
     _gcloud(["secrets", "add-iam-policy-binding", name, f"--project={project}", f"--member={member}",
@@ -258,6 +265,39 @@ def main(argv=None) -> int:
 
     env = compose_environment()
     infra = read_json(["pulumi", "stack", "output", "--json"], ROOT / "infrastructure")
+
+    # EVERFIT_ENCRYPTION_GUARD_V1
+    # Validate before modifying Kubernetes or Secret Manager.
+    encryption_key = env.get("EVERFIT_ENCRYPTION_KEY")
+    if not encryption_key:
+        raise ConfigError("EVERFIT_ENCRYPTION_KEY is required.")
+
+    existing = _gcloud([
+        "secrets", "describe", "everfit-encryption-key",
+        f"--project={infra['deployment_project']}",
+    ])
+
+    if existing.returncode == 0:
+        current = _gcloud([
+            "secrets", "versions", "access", "latest",
+            "--secret=everfit-encryption-key",
+            f"--project={infra['deployment_project']}",
+        ])
+        if current.returncode != 0:
+            raise ConfigError(
+                "Cannot verify the existing encryption key. "
+                "Deployment stopped to protect workspace credentials."
+            )
+        if current.stdout != encryption_key:
+            raise ConfigError(
+                "Encryption key mismatch. Restore the existing "
+                "production key before deploying. "
+                "Automatic key rotation is prohibited."
+            )
+    elif "NOT_FOUND" not in existing.stderr.upper():
+        raise ConfigError(
+            "Cannot verify production encryption configuration."
+        )
 
     if not args.skip_kubernetes:
         verify_context(infra)
