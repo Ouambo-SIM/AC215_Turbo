@@ -57,7 +57,7 @@ def preprocessor_builder( lags=None, cat_ftrs= None, ordinal_ftrs= None, ordinal
                                      ('oh',OneHotEncoder(sparse_output=False,handle_unknown='ignore')),
                                        ('scale3', StandardScaler())
                                      ]), cat_ftrs),
-                ('ord', Pipeline([('orde', OrdinalEncoder(categories= ordinal_cats)),
+                ('ord', Pipeline([('orde', OrdinalEncoder(categories=ordinal_cats, handle_unknown="use_encoded_value", unknown_value=-1)),
                                   ('scale4', StandardScaler())
                                  ]), ordinal_ftrs),
 

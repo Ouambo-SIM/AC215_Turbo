@@ -67,19 +67,39 @@ function showExperimentResult(result) {
     state.experiment = result;
     showLoading(false);
     const ok = !!bestExperiment(result);
-    toast(ok ? "Experiment evaluated. Review the comparison before approving."
-             : "Candidate comparison is incomplete. Approval is disabled; check the experiment details or re-run.",
-          ok ? "success" : "error");
+    // A fully evaluated candidate may simply fail to improve production.
+    // Do not misreport this as an incomplete model comparison.
+    const hasVerifiedComparison = (result.experiments || []).some((e) =>
+        e && !failed(e) && typeof e.artifact_ref === "string" && e.artifact_ref.startsWith("gs://") &&
+        Array.isArray(e.metric_comparison) &&
+        e.metric_comparison.some((m) => m.metric === "rmse" &&
+            Number.isFinite(m.baseline) && Number.isFinite(m.candidate) &&
+            m.baseline >= 0 && m.candidate >= 0));
+    const noImprovement = !ok && hasVerifiedComparison;
+    const statusMessage = ok
+        ? "Experiment evaluated. Review the comparison before approving."
+        : noImprovement
+            ? "Comparison completed: the candidate did not improve RMSE. Keep the current production model."
+            : "Candidate comparison is incomplete. Approval is disabled; inspect the experiment error.";
+    toast(statusMessage, ok ? "success" : noImprovement ? "info" : "error");
     renderEvaluation(result);
     $("experimentControls").classList.add("hidden");
     $("decisionControls").classList.remove("hidden");
     $("approveBtn").disabled = !ok;
     $("approveBtn").title = ok
-        ? "Promote the evaluated candidate model to the active reference model"
-        : "Unavailable until a trained candidate has a valid baseline comparison and model artifact";
+        ? "Promote the candidate with verified lower RMSE"
+        : noImprovement
+            ? "Candidate has no verified RMSE improvement over production"
+            : "Candidate comparison lacks verified metrics or an artifact";
     $("approvalHint").textContent = ok
-        ? "Approve replaces the active reference model with the evaluated candidate."
-        : "Approval unavailable: no verified baseline–candidate comparison and model artifact. You can re-run or keep the current model.";
+        ? "Approve replaces the active reference model with a candidate that has lower evaluated RMSE."
+        : noImprovement
+            ? "Comparison complete; candidate RMSE is equal to or worse than production. Keep the current model."
+            : "Approval unavailable: candidate must have an artifact and a verified, strictly lower RMSE than production. You can keep the current model.";
+    if (noImprovement) {
+        $("recApproval").textContent = "No improvement — keep current model";
+        $("recApproval").style.color = "var(--text-muted)";
+    }
     setStep(4);
     (ok ? $("experimentsSection") : $("evaluationView")).scrollIntoView({ behavior: "smooth", block: "start" });
 }

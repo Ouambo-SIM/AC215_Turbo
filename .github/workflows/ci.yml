@@ -105,7 +105,7 @@ jobs:
           if-no-files-found: ignore
 
   docker-build:
-    name: Build MS4 API and frontend images
+    name: Build Milestone 5 API and frontend images
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -113,8 +113,99 @@ jobs:
       - name: Build integrated API image
         run: |
           docker build -f src/app/api/Dockerfile.integrated \
-            -t turbo-api-ms4-ci src
+            -t turbo-api-ms5-ci src
       - name: Build frontend image
         run: |
           docker build -f src/app/frontend/Dockerfile \
-            -t turbo-frontend-ms4-ci src/app/frontend
+            -t turbo-frontend-ms5-ci src/app/frontend
+
+
+  deploy-gke:
+    name: Deploy tested main to existing GKE cluster
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    needs: [python-tests, infrastructure-tests, browser-tests, docker-build]
+    if: >-
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/main' &&
+      vars.DEPLOY_GCP_PROJECT != '' &&
+      vars.DEPLOY_GKE_CLUSTER != '' &&
+      vars.DEPLOY_GKE_LOCATION != '' &&
+      vars.DEPLOY_ARTIFACT_REGISTRY != '' &&
+      vars.DEPLOY_WIF_PROVIDER != '' &&
+      vars.DEPLOY_SERVICE_ACCOUNT != '' &&
+      vars.DEPLOY_CLOUD_RUN_REGION != ''
+    permissions:
+      contents: read
+      id-token: write
+    concurrency:
+      group: turbo-production-deploy
+      cancel-in-progress: false
+    env:
+      GCP_PROJECT: ${{ vars.DEPLOY_GCP_PROJECT }}
+      GKE_CLUSTER: ${{ vars.DEPLOY_GKE_CLUSTER }}
+      GKE_LOCATION: ${{ vars.DEPLOY_GKE_LOCATION }}
+      REGISTRY: ${{ vars.DEPLOY_ARTIFACT_REGISTRY }}
+      CLOUD_RUN_REGION: ${{ vars.DEPLOY_CLOUD_RUN_REGION }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Authenticate using short-lived GitHub OIDC credentials
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ vars.DEPLOY_WIF_PROVIDER }}
+          service_account: ${{ vars.DEPLOY_SERVICE_ACCOUNT }}
+      - uses: google-github-actions/setup-gcloud@v3
+      - name: Configure Artifact Registry authentication
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$REGISTRY"
+          REGISTRY_HOST="${REGISTRY%%/*}"
+          gcloud auth configure-docker "$REGISTRY_HOST" --quiet
+      - name: Build and publish commit-pinned images
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker build --platform linux/amd64 \
+            -f src/app/api/Dockerfile.integrated \
+            -t "$REGISTRY/backend:$GITHUB_SHA" src
+          docker build --platform linux/amd64 \
+            -f src/app/frontend/Dockerfile \
+            -t "$REGISTRY/frontend:$GITHUB_SHA" src/app/frontend
+          docker push "$REGISTRY/backend:$GITHUB_SHA"
+          docker push "$REGISTRY/frontend:$GITHUB_SHA"
+      - name: Connect to existing GKE cluster
+        uses: google-github-actions/get-gke-credentials@v3
+        with:
+          cluster_name: ${{ vars.DEPLOY_GKE_CLUSTER }}
+          location: ${{ vars.DEPLOY_GKE_LOCATION }}
+          project_id: ${{ vars.DEPLOY_GCP_PROJECT }}
+      - name: Verify cluster and existing application resources
+        shell: bash
+        run: |
+          set -euo pipefail
+          kubectl config current-context
+          kubectl -n turbo get deployment turbo-api turbo-frontend
+          kubectl -n turbo get service turbo-api turbo-frontend
+          gcloud run jobs describe everfit-agent \
+            --project "$GCP_PROJECT" --region "$CLOUD_RUN_REGION" --format='value(metadata.name)'
+      - name: Update existing Cloud Run agent image (no execution)
+        shell: bash
+        run: |
+          set -euo pipefail
+          gcloud run jobs update everfit-agent \
+            --project "$GCP_PROJECT" \
+            --region "$CLOUD_RUN_REGION" \
+            --image "$REGISTRY/backend:$GITHUB_SHA" \
+            --quiet
+      - name: Deploy the tested images and check rollouts
+        shell: bash
+        run: |
+          set -euo pipefail
+          kubectl -n turbo set image deployment/turbo-api \
+            "backend=$REGISTRY/backend:$GITHUB_SHA"
+          kubectl -n turbo rollout status deployment/turbo-api --timeout=300s
+          kubectl -n turbo set image deployment/turbo-frontend \
+            "frontend=$REGISTRY/frontend:$GITHUB_SHA"
+          kubectl -n turbo rollout status deployment/turbo-frontend --timeout=300s
+          kubectl -n turbo get pods

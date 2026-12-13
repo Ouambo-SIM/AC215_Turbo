@@ -50,14 +50,19 @@ def compare_models(
             return model.predict(X[required])
 
         return model.predict(X)
-    print("running base model")
-    baseline_predictions = np.asarray(
-        predict(baseline_model)
-    ).reshape(-1)
-    print("running candidate model")
-    candidate_predictions = np.asarray(
-        predict(candidate_model)
-    ).reshape(-1)
+    # Keep prediction-stage failures explicit; otherwise the agent cannot
+    # distinguish a stale reference-model preprocessor from a candidate issue.
+    def predict_labeled(model, label):
+        print(f"running {label} model", flush=True)
+        try:
+            return np.asarray(predict(model)).reshape(-1)
+        except (ValueError, TypeError) as exc:
+            raise ValueError(
+                f"{label.capitalize()} model prediction failed: {exc}"
+            ) from exc
+
+    baseline_predictions = predict_labeled(baseline_model, "baseline")
+    candidate_predictions = predict_labeled(candidate_model, "candidate")
 
     def evaluate(predictions):
         error = actual - predictions

@@ -1,0 +1,23 @@
+# Render with scripts/render_public_access.py. Do not apply placeholders.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: turbo-public
+  namespace: turbo
+  annotations:
+    kubernetes.io/ingress.class: gce
+    kubernetes.io/ingress.global-static-ip-name: __STATIC_IP_NAME__
+    networking.gke.io/managed-certificates: turbo-public-cert
+    kubernetes.io/ingress.allow-http: "false"
+spec:
+  rules:
+  - host: __PUBLIC_HOSTNAME__
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: turbo-frontend
+            port:
+              number: 80
