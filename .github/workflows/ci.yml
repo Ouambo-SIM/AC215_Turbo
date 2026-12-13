@@ -180,6 +180,7 @@ jobs:
           cluster_name: ${{ vars.DEPLOY_GKE_CLUSTER }}
           location: ${{ vars.DEPLOY_GKE_LOCATION }}
           project_id: ${{ vars.DEPLOY_GCP_PROJECT }}
+          use_dns_based_endpoint: true
       - name: Verify cluster and existing application resources
         shell: bash
         run: |
