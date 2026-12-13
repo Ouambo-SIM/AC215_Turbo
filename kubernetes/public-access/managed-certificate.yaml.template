@@ -1,0 +1,9 @@
+# Render with scripts/render_public_access.py. Do not apply placeholders.
+apiVersion: networking.gke.io/v1
+kind: ManagedCertificate
+metadata:
+  name: turbo-public-cert
+  namespace: turbo
+spec:
+  domains:
+  - __PUBLIC_HOSTNAME__
