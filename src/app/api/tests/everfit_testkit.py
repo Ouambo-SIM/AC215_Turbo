@@ -119,6 +119,9 @@ def build_env(tmp_path: Path, monkeypatch) -> Env:
     monkeypatch.setattr(turbo_api, "DEMO_MODEL_URI", str(demo))
     monkeypatch.setattr(turbo_api, "GS_BUCKET", "")
     monkeypatch.setattr(turbo_api, "LOCAL_DEV_UPLOADS", False)
+    # Most endpoint tests use fake model bytes: isolate their version/storage behavior
+    # from the real prediction preflight, which has its own dedicated tests.
+    monkeypatch.setattr(turbo_api, "_preflight_upload_model", lambda workspace, data, ext: None)
 
     supabase = FakeSupabase()
 

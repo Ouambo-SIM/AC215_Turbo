@@ -71,3 +71,13 @@ test.describe("bestExperiment (which candidate to approve)", () => {
     expect(foundNothing).toEqual([true, true, true]);
   });
 });
+
+
+test("real experiment with unchanged or worse RMSE cannot be approved", async ({ page }) => {
+  const result = await page.evaluate(() => [4.38, 5.1, 4.0].map((candidate) => {
+    const e = {experiment_id: "replay", artifact_ref: "gs://bucket/model.joblib",
+      metric_comparison: [{metric: "rmse", baseline: 4.38, candidate}]};
+    return Boolean(bestExperiment({experiments: [e]}));
+  }));
+  expect(result).toEqual([false, false, true]);
+});

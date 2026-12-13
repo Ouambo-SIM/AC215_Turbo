@@ -82,7 +82,8 @@ function bestExperiment(r) {
         if (Array.isArray(e.metric_comparison)) {
             return typeof e.artifact_ref === "string" && e.artifact_ref.startsWith("gs://") &&
                 e.metric_comparison.some((m) => m.metric === "rmse" &&
-                    Number.isFinite(m.baseline) && Number.isFinite(m.candidate));
+                    Number.isFinite(m.baseline) && Number.isFinite(m.candidate) &&
+                    m.baseline >= 0 && m.candidate >= 0 && m.candidate < m.baseline);
         }
         return true; // Legacy simulated API fixtures used by browser tests.
     });

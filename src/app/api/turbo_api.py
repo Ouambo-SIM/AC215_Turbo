@@ -40,6 +40,7 @@ import logging
 import math
 import os
 import subprocess
+import tempfile
 import sys
 import threading
 import time
@@ -701,6 +702,59 @@ def use_demo_model(user: dict = Depends(auth.current_user)):
                            filename=Path(DEMO_MODEL_URI).name, sha=None, model_id=model_id)
 
 
+
+def _preflight_upload_model(workspace: dict, data: bytes, extension: str) -> None:
+    """Verify trusted uploaded models can predict on the connected table before promotion.
+
+    Serialized sklearn models are executable Python objects. They are deserialized ONLY
+    in a short-lived subprocess, never in the API process. This is not a security
+    sandbox; uploading remains restricted to trusted presenters.
+    """
+    with tempfile.TemporaryDirectory(prefix="everfit-model-preflight-") as directory:
+        model_path = Path(directory) / f"uploaded{extension}"
+        model_path.write_bytes(data)
+        # Pass only the configuration required to read the workspace monitoring table.
+        # No Supabase/API credentials are passed on the command line or printed.
+        allowed = {
+            "PATH", "HOME", "LANG", "LC_ALL", "PYTHONPATH", "PYTHONUNBUFFERED",
+            "EVERFIT_DATABASE_URL", "EVERFIT_ENCRYPTION_KEY", "EVERFIT_DB_POOL_SIZE",
+            "EVERFIT_DB_MAX_OVERFLOW", "EVERFIT_SQLITE_CREATE",
+        }
+        env = {name: value for name, value in os.environ.items() if name in allowed}
+        try:
+            completed = subprocess.run(
+                [sys.executable, "-m", "everfit.model_preflight", str(model_path), workspace["id"]],
+                cwd=APP_DIR, env=env, capture_output=True, text=True,
+                timeout=int(os.getenv("EVERFIT_UPLOAD_PREFLIGHT_TIMEOUT", "90")),
+                check=False,
+            )
+        except subprocess.TimeoutExpired:
+            raise HTTPException(503, "Model compatibility check timed out. The production model was not changed.") from None
+        # Never include child stderr, stack traces, supplied data or credentials in API errors.
+        last_line = completed.stdout.strip().splitlines()[-1:] or [""]
+        status = last_line[0]
+        if completed.returncode == 0 and status == "EVERFIT_PREFLIGHT_OK":
+            return
+        if completed.returncode == 3 and status.startswith("EVERFIT_PREFLIGHT_INCOMPATIBLE:"):
+            cause = status.split(":", 1)[1]
+            explanations = {
+                "unknown_categories": "the model's categorical encoder rejects values in the monitoring data",
+                "missing_features": "required training features are missing from the monitoring data",
+                "invalid_predictions": "the model returned invalid or non-finite predictions",
+                "incompatible_model": "the model cannot predict on this monitoring dataset",
+            }
+            message = explanations.get(cause, "the model cannot predict on this monitoring dataset")
+            raise HTTPException(
+                422, f"Upload rejected: {message}. Retrain or export a compatible fitted "
+                     "pipeline. The current production model was not changed."
+            )
+        if completed.returncode == 2 and status == "EVERFIT_PREFLIGHT_DATA_UNAVAILABLE":
+            raise HTTPException(503, "Could not validate the uploaded model against the connected data. "
+                                     "The production model was not changed.")
+        raise HTTPException(422, "Upload rejected: model file could not be validated as a compatible "
+                                 "fitted model. The current production model was not changed.")
+
+
 @app.post("/models/upload")
 async def upload_model(file: UploadFile = File(...), user: dict = Depends(auth.current_user)):
     """Trusted presenters only: store a .pkl/.joblib as a new workspace model version.
@@ -717,9 +771,11 @@ async def upload_model(file: UploadFile = File(...), user: dict = Depends(auth.c
     if len(data) > MAX_UPLOAD_MB * 1024 * 1024:
         raise HTTPException(413, f"File larger than {MAX_UPLOAD_MB} MB.")
     _require_idle(workspace, "replace the reference model")
+    extension = model_extension(file.filename)
+    _preflight_upload_model(workspace, data, extension)
     model_id = str(uuid.uuid4())
     try:
-        uri = _model_store().put_bytes(workspace["id"], model_id, model_extension(file.filename), data)
+        uri = _model_store().put_bytes(workspace["id"], model_id, extension, data)
     except Exception:  # noqa: BLE001
         logger.exception("Reference model upload failed")
         raise HTTPException(500, "Failed to store the reference model.") from None
@@ -820,18 +876,23 @@ def _verified_candidate(record: dict | None, experiment_id: str) -> dict:
     )
     if not experiment or not str(experiment.get("artifact_ref") or "").startswith("gs://"):
         raise HTTPException(409, "No trained candidate artifact is recorded for this experiment.")
-    if not any(
-        row.get("metric") == "rmse"
+    valid_rmse_rows = [
+        row for row in (experiment.get("metric_comparison") or [])
+        if isinstance(row, dict)
+        and row.get("metric") == "rmse"
         and isinstance(row.get("baseline"), (float, int))
         and isinstance(row.get("candidate"), (float, int))
         and not isinstance(row.get("baseline"), bool)
         and not isinstance(row.get("candidate"), bool)
         and math.isfinite(row["baseline"])
         and math.isfinite(row["candidate"])
-        for row in (experiment.get("metric_comparison") or [])
-        if isinstance(row, dict)
-    ):
+        and row["baseline"] >= 0
+        and row["candidate"] >= 0
+    ]
+    if not valid_rmse_rows:
         raise HTTPException(409, "Baseline–candidate RMSE comparison is incomplete. Promotion blocked.")
+    if not any(row["candidate"] < row["baseline"] for row in valid_rmse_rows):
+        raise HTTPException(409, "Candidate RMSE did not improve on the baseline. Keep the current model.")
     return experiment
 
 

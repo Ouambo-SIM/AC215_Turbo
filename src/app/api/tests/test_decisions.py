@@ -114,3 +114,23 @@ def test_a_user_cannot_promote_another_users_candidate(everfit_env, client):
 
     assert response.status_code == 409          # alice's evidence is invisible to bob
     assert production(bob) == bob_model
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("candidate_rmse", [10.0, 10.5])
+def test_approval_blocks_equal_or_worse_rmse(everfit_env, client, candidate_rmse):
+    """A replay of an already-promoted candidate must not be promoted again."""
+    original = production(client)
+    make_candidate(everfit_env)
+    make_verified_evidence(everfit_env, baseline=10.0)
+    path = everfit_env.turbo_api._ws_dir(_ws(everfit_env)) / "inc1" / "agent_decision.json"
+    evidence = json.loads(path.read_text())
+    evidence["experiments"][0]["metric_comparison"][0]["candidate"] = candidate_rmse
+    path.write_text(json.dumps(evidence))
+
+    result = client.post("/decisions", json={
+        "decision": "approve", "incident_id": "inc1", "experiment_id": "exp1"
+    })
+    assert result.status_code == 409
+    assert "did not improve" in result.json()["detail"]
+    assert production(client) == original

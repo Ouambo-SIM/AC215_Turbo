@@ -95,7 +95,7 @@ function openDbModal() {
     $("disconnectDbBtn").classList.toggle("hidden", !c);
     setDbFeedback(null, "");
     dbModal.classList.add("active");
-    setTimeout(() => (c ? $("dbKey") : $("dbUrl")).focus(), 0);
+    (c ? $("dbKey") : $("dbUrl")).focus();
 }
 function closeDbModal() { dbModal.classList.remove("active"); $("dbKey").value = ""; }
 
