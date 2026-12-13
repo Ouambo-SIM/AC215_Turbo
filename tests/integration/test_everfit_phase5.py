@@ -242,6 +242,7 @@ def test_agent_memory_paths_are_workspace_scoped(monkeypatch):
     fake_utils.GSBucketSync = Sync
     monkeypatch.setitem(sys.modules, "agentic_monitoring.agent.tools.utilities", fake_utils)
     monkeypatch.setenv("GCS_BUCKET_NAME", "b")
+    monkeypatch.setenv("ARTIFACTS_PROJECT", "test-project")
     monkeypatch.delitem(sys.modules, "agentic_monitoring.agent.tools.save_memory", raising=False)
     save_memory = importlib.import_module("agentic_monitoring.agent.tools.save_memory")
     from agentic_monitoring.agent.schemas.memory_spec import IncidentMemory

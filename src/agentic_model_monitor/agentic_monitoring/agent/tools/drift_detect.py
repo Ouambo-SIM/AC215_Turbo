@@ -4,19 +4,31 @@ from agents import function_tool,RunContextWrapper
 from ..schemas.monitoring_context_spec import MonitoringContext
 from scipy.stats import ks_2samp, wasserstein_distance, chi2_contingency
 from .raw_data import get_supabase_data
+from ..monitoring_config import MonitoringConfig
 
-def split_data(data: pd.DataFrame, current_size: int = 30) -> tuple[pd.DataFrame, pd.DataFrame]:
-        df = data.sort_values("created_at").reset_index(drop=True)
-        reference_df = df.iloc[:-current_size].copy()
-        current_df = df.iloc[-current_size:].copy()
-        return reference_df, current_df
-    
+def split_data(
+    data: pd.DataFrame, current_size: int | None = None
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    config = MonitoringConfig.from_env()
+    recent_rows = current_size if current_size is not None else config.recent_rows
+    if recent_rows < 2:
+        raise ValueError("current_size must be at least two")
+    if config.timestamp_column not in data.columns:
+        raise ValueError(f"Missing timestamp column: {config.timestamp_column}")
+    timestamps = pd.to_datetime(data[config.timestamp_column], errors="coerce", utc=True)
+    if timestamps.isna().any():
+        raise ValueError("Monitoring timestamps must be valid")
+    ordered = data.assign(__monitor_time=timestamps).sort_values(
+        "__monitor_time", kind="stable"
+    ).drop(columns="__monitor_time").reset_index(drop=True)
+    return ordered.iloc[:-recent_rows].copy(), ordered.iloc[-recent_rows:].copy()
+
 @function_tool
 def detect_data_drift(
     ctx: RunContextWrapper[MonitoringContext],
     # data: pd.DataFrame,
     selected_features: list[str] | None = None
-    
+
 ) -> str:
     """Detect changes in input feature distributions between historical
 reference data and the most recent observations.
@@ -29,12 +41,18 @@ features.
 Returns per-feature statistical evidence, p-values, and drift decisions.
 Statistical significance alone does not establish operational impact.
 """
-    alpha: float = 0.05
+    config = MonitoringConfig.from_env()
+    alpha = config.drift_alpha
     data = ctx.context.data
     reference_df, current_df = split_data(data)
     results = []
-    columns = data.columns
-    for col in sorted(selected_features) if selected_features else sorted(columns):
+    excluded = config.exclude_drift_features | {
+        config.target_column, config.timestamp_column,
+    }
+    columns = selected_features if selected_features is not None else list(data.columns)
+    for col in sorted(set(columns) - excluded):
+        if col not in data.columns:
+            continue
         ref = reference_df[col].dropna()
         cur = current_df[col].dropna()
 

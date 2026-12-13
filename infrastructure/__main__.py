@@ -218,6 +218,10 @@ cluster = gcp.container.Cluster(
     network=network.id,
     subnetwork=subnet.id,
 
+    # Avoid a second, unused default node pool in addition to turbo-workers.
+    remove_default_node_pool=True,
+    initial_node_count=1,
+
     ip_allocation_policy={
         "cluster_secondary_range_name": "turbo-pods",
         "services_secondary_range_name": "turbo-services",

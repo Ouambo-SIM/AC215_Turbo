@@ -3,7 +3,7 @@ import json
 import tempfile
 import time
 from pathlib import Path
-import joblib
+from .read_reference_model import load_pipeline_from_gcs
 from google.cloud import storage
 from ....tools.impersonation import impersonate
 
@@ -54,9 +54,8 @@ def get_experiment_results(experiment_id: str) -> tuple[dict, pd.DataFrame]:
 
 
     # 2. Retrieve experiment using its run ID
-    run = api.run(
-        f"{WANDB_PROJECT}/{experiment_id}"
-    )
+    WANDB_ENTITY = os.environ["WANDB_ENTITY"]
+    run = api.run(f"{WANDB_ENTITY}/{WANDB_PROJECT}/{experiment_id}")
 
     # 3. Retrieve experiment information
     results = {
@@ -151,13 +150,13 @@ def load_experiment_model(experiment_id: str):
 
         local_model_path = Path(temp_dir) / "model.joblib"
 
-        client, _ = impersonate("training-runner@ac215-507918.iam.gserviceaccount.com",'ac215-507918')
+        client, _ = impersonate(os.getenv("TRAINING_SERVICE_ACCOUNT", ""),os.environ["TRAINING_PROJECT"])
         blob = client.bucket(bucket_name).blob(blob_name)
 
         blob.download_to_filename(str(local_model_path))
 
         # Deserialize the fitted pipeline
-        fitted_pipeline = joblib.load(local_model_path)
+        fitted_pipeline = load_pipeline_from_gcs(str(local_model_path))
 
     # 5. Return the fitted pipeline
     return fitted_pipeline

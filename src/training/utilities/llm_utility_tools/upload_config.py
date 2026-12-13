@@ -1,3 +1,4 @@
+import os
 import json
 from google.cloud import storage
 
@@ -20,7 +21,7 @@ def upload_training_config(experiment_id: str, config: dict) -> str:
         "Configuration experiment_id does not match the requested experiment"
             )
 
-    bucket_name = "training_request_bucket"
+    bucket_name = os.environ["TRAINING_BUCKET"]
     blob_name = f"training-configs/{experiment_id}.json"
 
     # Initialize GCS client

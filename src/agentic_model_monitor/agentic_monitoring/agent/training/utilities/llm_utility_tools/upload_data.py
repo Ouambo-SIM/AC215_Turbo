@@ -1,3 +1,4 @@
+import os
 
 import io
 import re
@@ -20,7 +21,7 @@ def upload_training_data(
     if dataframe.empty:
         raise ValueError("Training DataFrame cannot be empty.")
 
-    BUCKET_NAME = "training_request_bucket"
+    BUCKET_NAME = os.environ["TRAINING_BUCKET"]
 
     # 2. Convert DataFrame to CSV in memory
     csv_buffer = io.StringIO()
@@ -31,7 +32,7 @@ def upload_training_data(
 
     # 4. Initialize GCS client
     # client = storage.Client()
-    client, _ = impersonate("training-runner@ac215-507918.iam.gserviceaccount.com",'ac215-507918')
+    client, _ = impersonate(os.getenv("TRAINING_SERVICE_ACCOUNT", ""),os.environ["TRAINING_PROJECT"])
     bucket = client.bucket(BUCKET_NAME)
     blob = bucket.blob(blob_name)
 

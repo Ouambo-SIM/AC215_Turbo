@@ -404,7 +404,7 @@ def MLpipe_TimeSeriesSplit_RMSE(X, y, preprocessor, ML_algo, param_grid,
 
 
 def load_data_from_gcs(bucket_name, file_path, target_column, time_column=None):
-    client, _ = impersonate("training-runner@ac215-507918.iam.gserviceaccount.com",'ac215-507918')
+    client, _ = impersonate(os.getenv("TRAINING_SERVICE_ACCOUNT", ""),os.environ["TRAINING_PROJECT"])
 
 
     bucket = client.bucket(bucket_name)
@@ -434,7 +434,7 @@ def load_json_from_gcs(config_uri):
 
     bucket_name, file_path = config_uri[5:].split("/", 1)
 
-    client, _ = impersonate("training-runner@ac215-507918.iam.gserviceaccount.com",'ac215-507918')
+    client, _ = impersonate(os.getenv("TRAINING_SERVICE_ACCOUNT", ""),os.environ["TRAINING_PROJECT"])
 
     blob = client.bucket(bucket_name).blob(file_path)
 
@@ -644,7 +644,7 @@ def run_training(
             joblib.dump(best_model, local_model_path)
 
             # Upload to GCS
-            client, _ = impersonate("training-runner@ac215-507918.iam.gserviceaccount.com",'ac215-507918')
+            client, _ = impersonate(os.getenv("TRAINING_SERVICE_ACCOUNT", ""),os.environ["TRAINING_PROJECT"])
 
             bucket = client.bucket(bucket_name)
             blob = bucket.blob(output_path)
@@ -715,7 +715,7 @@ def main():
         preprocessor=preprocessor,
         ML_algo=ML_algo,
         param_grid=config.param_grid,
-        bucket_name="training_request_bucket",
+        bucket_name=os.environ["TRAINING_BUCKET"],
         output_prefix="training-runs",
         wandb_project="forecasting-monitoring",
         XGBoost=is_xgboost,

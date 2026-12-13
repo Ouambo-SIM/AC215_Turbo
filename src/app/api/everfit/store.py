@@ -301,6 +301,26 @@ class Store:
             conn.execute(update(workspaces).where(workspaces.c.id == workspace_id).values(
                 production_model_id=model_id, updated_at=utcnow()))
 
+    def promote_model_version(self, workspace_id: str, *, expected_model_id: str | None,
+                              model_id: str, uri: str, sha256: str | None,
+                              details: dict) -> dict | None:
+        """Register and activate a candidate atomically, only if production is unchanged."""
+        with self.engine.begin() as conn:
+            conn.execute(insert(model_versions).values(
+                id=model_id, workspace_id=workspace_id, role="candidate",
+                source="promotion", uri=uri, filename=None, sha256=sha256,
+                parent_id=expected_model_id, details=details, created_at=utcnow()))
+            # The conditional UPDATE is evaluated by the database, not a Python lock.
+            updated = conn.execute(update(workspaces).where(and_(
+                workspaces.c.id == workspace_id,
+                workspaces.c.production_model_id == expected_model_id,
+            )).values(production_model_id=model_id, updated_at=utcnow()))
+            if updated.rowcount != 1:
+                # Roll back registration as well as the failed activation.
+                conn.rollback()
+                return None
+        return self.get_model_version(workspace_id, model_id)
+
     # ------------------------------------------------------------ model versions
     def add_model_version(self, workspace_id: str, *, role: str, source: str, uri: str,
                           filename: str | None = None, sha256: str | None = None,

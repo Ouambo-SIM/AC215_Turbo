@@ -1,3 +1,4 @@
+import os
 
 from google.cloud import run_v2
 from ...tools.impersonation import impersonate
@@ -15,10 +16,10 @@ def execute_training_job(config_uri: str) -> dict:
     # environment variables and grant the agent service account
     # roles/run.jobsExecutorWithOverrides on the training job.
 
-    project_id = "ac215-507918"
-    region = "us-central1"
-    job_name = "forecasting-training-job"
-    allowed_prefix = "gs://training_request_bucket/training-configs/"
+    project_id = os.environ["TRAINING_PROJECT"]
+    region = os.getenv("TRAINING_REGION", "us-central1")
+    job_name = os.getenv("TRAINING_JOB", "forecasting-training-job")
+    allowed_prefix = f"gs://{os.environ['TRAINING_BUCKET']}/training-configs/"
 
     # Only allow configurations from our approved GCS location
     if not config_uri.startswith(allowed_prefix):
@@ -30,7 +31,7 @@ def execute_training_job(config_uri: str) -> dict:
         raise ValueError("Training configuration must be JSON")
 
     _,credentials = impersonate(
-        "training-runner@ac215-507918.iam.gserviceaccount.com",project_id
+        os.getenv("TRAINING_SERVICE_ACCOUNT", ""),project_id
     )
 
     client = run_v2.JobsClient(credentials=credentials)
@@ -95,12 +96,12 @@ def get_training_job_status(execution_name: str) -> dict:
         message: Optional status information
     """
 
-    project_id = "ac215-507918"
-    region = "us-central1"
-    job_name = "forecasting-training-job"
+    project_id = os.environ["TRAINING_PROJECT"]
+    region = os.getenv("TRAINING_REGION", "us-central1")
+    job_name = os.getenv("TRAINING_JOB", "forecasting-training-job")
 
     _,credentials = impersonate(
-        "training-runner@ac215-507918.iam.gserviceaccount.com",project_id
+        os.getenv("TRAINING_SERVICE_ACCOUNT", ""),project_id
     )
 
     client = run_v2.ExecutionsClient(

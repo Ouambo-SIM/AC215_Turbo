@@ -11,6 +11,8 @@ from agentic_monitoring.agent.training.sample_preprocessor import (
 
 def _legacy_cyclical_encoder_compat():
     # Compatibility with legacy models serialized using __main__.CyclicalEncoder.
+    from agentic_monitoring.agent.training import sample_preprocessor
+    sys.modules.setdefault("sample_preprocessor", sample_preprocessor)
     main_module = sys.modules["__main__"]
     if not hasattr(main_module, "CyclicalEncoder"):
         main_module.CyclicalEncoder = CyclicalEncoder
@@ -30,7 +32,7 @@ def load_pipeline_from_gcs(gcs_uri=None):
     Returns:
         The fitted pipeline object.
     """
-    gcs_uri = gcs_uri or os.getenv('REFERENCE_MODEL_URI', 'gs://training_request_bucket/reference_model/model.pkl')
+    gcs_uri = gcs_uri or os.environ["REFERENCE_MODEL_URI"]
     if not gcs_uri.startswith('gs://') and os.path.isfile(gcs_uri):
         _legacy_cyclical_encoder_compat()
         return joblib.load(gcs_uri)
@@ -41,8 +43,8 @@ def load_pipeline_from_gcs(gcs_uri=None):
 
     # Connect to GCS
     client, _ = impersonate(
-        os.getenv('TRAINING_SERVICE_ACCOUNT', 'training-runner@ac215-507918.iam.gserviceaccount.com'),
-        os.getenv('GOOGLE_CLOUD_PROJECT', 'ac215-507918'),
+        os.getenv("TRAINING_SERVICE_ACCOUNT", ""),
+        os.environ["TRAINING_PROJECT"],
     )
 
     # Get bucket object

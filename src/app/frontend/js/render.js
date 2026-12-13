@@ -11,6 +11,7 @@ function actionClass(action) {
 }
 
 function renderEvaluation(r) {
+    if (r) r = {...r, findings: recoveryDisplayFindings(r)};
     $("emptyState").classList.add("hidden");
     $("evaluationView").classList.remove("hidden");
     const findings = r.findings || [];
@@ -59,7 +60,110 @@ function renderRecommendation(rec) {
 // A persisted agent narrative can predate the final Python model comparison.
 // Never show a stale "reference unavailable" claim when that comparison exists.
 // This is an evidence-derived display, NOT a second LLM decision or an approval.
+// Recovery reports use a separate benchmark, never a fabricated production RMSE.
+function recoveryMeasurement(e) {
+    const v = e.recovery_evidence;
+    const reduction = (1 - v.candidate_rmse / v.persistence_rmse) * 100;
+    return `Candidate RMSE ${v.candidate_rmse.toFixed(4)} vs persistence RMSE ` +
+        `${v.persistence_rmse.toFixed(4)} on ${v.evaluation_rows} held-out observations ` +
+        `(${reduction.toFixed(1)}% lower error vs persistence). Production RMSE unavailable.`;
+}
+
+function recoveryDisplayFindings(result) {
+    const recoveries = (result?.experiments || []).filter(recoveryEligible);
+    const findings = result?.findings || [];
+    if (!recoveries.length) return findings;
+    const conflicting = new Set(["model_performance", "experiment_performance", "candidate_performance"]);
+    const kept = findings.filter(f => !conflicting.has(String(f.category || "").toLowerCase().replace(/ /g, "_")) &&
+        String(f.category || "").toLowerCase() !== "inference_recovery");
+    return kept.concat(recoveries.map(e => ({
+        category: "inference_recovery", severity: "info",
+        summary: recoveryMeasurement(e),
+        evidence_refs: [e.artifact_ref, e.recovery_evidence.reference_model_uri].filter(Boolean),
+    })));
+}
+
+function recoveryPresentation(result, decision) {
+    const selected = bestExperiment(result);
+    if (!recoveryEligible(selected)) return null;
+    const measured = recoveryMeasurement(selected);
+    const risks = ["Production RMSE is unavailable; improvement over the original model is unknown.",
+        "Historical evaluation does not guarantee future performance."];
+    let summary = "Inference recovery candidate eligible for human review.";
+    let suffix = " Explicit recovery approval required.";
+    let action = "REQUEST_HUMAN_REVIEW";
+    let approval_status;
+    let requires_approval = true;
+    if (decision === "approve") {
+        summary = "Recovery candidate approved and promoted.";
+        suffix = " Human approval completed. Verify the active model on the next evaluation.";
+        action = "CONTINUE_MONITORING";
+        approval_status = "Human approval completed — candidate promoted";
+        requires_approval = false;
+    } else if (decision === "reject") {
+        summary = "Current production model retained by human decision.";
+        suffix = " Candidate was not promoted; original inference failure may remain.";
+        approval_status = "Human review completed — current model kept";
+        requires_approval = false;
+    } else if (decision === "not_promoted") {
+        summary = "Recovery promotion did not complete.";
+        suffix = " No production change was verified.";
+        approval_status = "Promotion incomplete — review required";
+        requires_approval = false;
+    }
+    return {summary: measured + suffix, recommendation: {
+        action, summary, rationale: measured + suffix,
+        expected_benefit: "Candidate outperformed the persistence benchmark on the held-out dataset.",
+        risks, approval_status, requires_approval,
+    }};
+}
+
+function recoveryExperimentCard(e) {
+    const v = e.recovery_evidence;
+    const pct = (1 - v.candidate_rmse / v.persistence_rmse) * 100;
+    return `<div class="experiment" data-recovery-report="true">
+        <strong>Same model retraining — inference recovery</strong><br><span class="muted">${esc(e.experiment_id)}</span>
+        <p>Training and evaluation completed. Production RMSE: Unavailable (unseen categories).</p>
+        <table class="exp-table"><thead><tr><th>Metric</th><th>Persistence benchmark</th><th>Candidate</th></tr></thead><tbody>
+        <tr><td>RMSE</td><td>${esc(v.persistence_rmse.toFixed(4))}</td><td class="better">${esc(v.candidate_rmse.toFixed(4))}</td></tr>
+        </tbody></table>
+        <p class="muted">${esc(pct.toFixed(1))}% lower RMSE vs persistence · ${esc(v.evaluation_rows)} held-out observations · ${esc(v.inference_rows)} candidate inference checks. No numerical improvement over the original production model is claimed.</p>
+    </div>`;
+}
+
+function recoveryFinalMetrics(e) {
+    if (!recoveryEligible(e)) return "";
+    const v = e.recovery_evidence;
+    const pct = (1 - v.candidate_rmse / v.persistence_rmse) * 100;
+    const rows = [
+        ["Candidate RMSE", v.candidate_rmse.toFixed(4)],
+        ["Persistence benchmark RMSE", v.persistence_rmse.toFixed(4)],
+        ["RMSE reduction vs persistence", `${pct.toFixed(1)}%`],
+        ["Production RMSE", "Unavailable"],
+        ["Held-out observations", v.evaluation_rows],
+        ["Candidate inference checks", `${v.inference_rows} rows`],
+    ];
+    return `<table class="exp-table" data-recovery-final="true"><thead><tr><th>Metric</th><th>Value</th></tr></thead><tbody>${rows.map(([name, value]) => `<tr><td>${esc(name)}</td><td>${esc(value)}</td></tr>`).join("")}</tbody></table>`;
+}
+
+// The standard result renderer owns all decisions, status and existing layout.
+// Add recovery metrics only to its already-rendered successful approval card.
+function appendRecoveryFinalMetrics(decision) {
+    if (decision !== "approve" || state.decision !== "approve") return;
+    const selected = bestExperiment(state.experiment || state.evaluation);
+    const table = recoveryFinalMetrics(selected);
+    if (!table) return;
+    const section = $("finalSection");
+    if (!section) return;
+    const card = Array.from(section.querySelectorAll("div, article")).reverse().find(el =>
+        el.textContent.includes("New model approved") && el.textContent.includes("Model in production:"));
+    if (!card || card.querySelector('[data-recovery-final="true"]')) return;
+    card.insertAdjacentHTML("beforeend", table);
+}
+
 function verifiedExperimentPresentation(result, decision) {
+    const recovery = recoveryPresentation(result, decision);
+    if (recovery) return recovery;
     const eligible = (result?.experiments || []).flatMap((e) => {
         if (!e || failed(e) || !Array.isArray(e.metric_comparison)) return [];
         const rmse = e.metric_comparison.find((m) =>
@@ -158,8 +262,22 @@ function metricsOf(e) {
 // An experiment counts only if it did not fail and returned candidate metrics.
 const failed = (e) => /fail|error|cancel/i.test(e?.status || "") || !!e?.error;
 const score = (m) => m.mae ?? m.best_test_rmse ?? m.rmse ?? m.best_cv_rmse ?? Infinity;
+function recoveryEligible(e) {
+    const v = e && e.recovery_evidence;
+    return !!(v && v.policy === "unknown_category_persistence_v1" &&
+        v.experiment_id === e.experiment_id && v.artifact_uri === e.artifact_ref &&
+        typeof e.artifact_ref === "string" && e.artifact_ref.startsWith("gs://") &&
+        /^[0-9a-f]{64}$/.test(v.artifact_sha256 || "") &&
+        v.evaluation_split === "chronological_holdout_20_percent" &&
+        Number.isInteger(v.evaluation_rows) && v.evaluation_rows >= 30 &&
+        Number.isInteger(v.inference_rows) && v.evaluation_rows === Math.ceil(v.inference_rows * 0.2) &&
+        Number.isFinite(v.candidate_rmse) && Number.isFinite(v.persistence_rmse) &&
+        v.candidate_rmse >= 0 && v.candidate_rmse < v.persistence_rmse &&
+        Array.isArray(e.metric_comparison) && e.metric_comparison.length === 0);
+}
 function bestExperiment(r) {
     const exps = ((r && r.experiments) || []).filter((e) => {
+        if (e && e.recovery_evidence != null) return recoveryEligible(e);
         if (failed(e)) return false;
         const { base, cand } = metricsOf(e);
         if (!Object.keys(base).length || !Object.keys(cand).length) return false;
@@ -173,15 +291,17 @@ function bestExperiment(r) {
         }
         return true; // Legacy simulated API fixtures used by browser tests.
     });
-    return exps.sort((a, b) => score(metricsOf(a).cand) - score(metricsOf(b).cand))[0];
+    const selectionScore = (e) => recoveryEligible(e) ? e.recovery_evidence.candidate_rmse : score(metricsOf(e).cand);
+    return exps.sort((a, b) => selectionScore(a) - selectionScore(b))[0];
 }
 function fmt(v) { return typeof v === "number" ? (Math.abs(v) < 1 ? v.toFixed(3) : v.toFixed(2)) : (v ?? "–"); }
 
 function renderExperiments(exps) {
     $("experimentsSection").classList.toggle("hidden", !exps.length);
     if (!exps.length) return;
-    const known = new Set(["experiment_id", "experiment_type", "status", "baseline_metrics", "baseline", "production_metrics", "production", "candidate_metrics", "candidate", "metrics", "metric_comparison", "artifact_ref", "experiment", "summary"]);
+    const known = new Set(["experiment_id", "experiment_type", "status", "baseline_metrics", "baseline", "production_metrics", "production", "candidate_metrics", "candidate", "metrics", "metric_comparison", "artifact_ref", "experiment", "summary", "recovery_evidence"]);
     $("experimentsList").innerHTML = exps.map((e) => {
+        if (recoveryEligible(e)) return recoveryExperimentCard(e);
         const { base, cand } = metricsOf(e);
         const names = [...new Set([...Object.keys(base), ...Object.keys(cand)])];
         const rows = names.map((m) => {
@@ -209,7 +329,7 @@ function renderExperiments(exps) {
     }).join("");
 }
 
-function renderFinal(decision, productionVersion, notPromoted = false) {
+function renderFinalOriginal(decision, productionVersion, notPromoted = false) {
     const best = bestExperiment(state.experiment);
     const approved = decision === "approve";
     const { base, cand } = best ? metricsOf(best) : { base: {}, cand: {} };
@@ -225,4 +345,11 @@ function renderFinal(decision, productionVersion, notPromoted = false) {
         </tbody></table>` : ""}
         ${approved && best && best.mae_improvement_pct != null ? `<p class="better" style="margin-top:12px;">MAE ${best.mae_improvement_pct}% better than the previous model.</p>` : ""}`;
     $("finalSection").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+// Preserve the original result renderer and only extend its recovery presentation.
+function renderFinal(decision, ...args) {
+    const result = renderFinalOriginal(decision, ...args);
+    if (args[1] !== true) appendRecoveryFinalMetrics(decision);
+    return result;
 }

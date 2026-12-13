@@ -9,7 +9,10 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 pytestmark = pytest.mark.unit
 
-INFRA = {"deployment_project": "dep-proj", "training_project": "train-proj", "region": "us-central1",
+INFRA = {
+    "training_region": "us-east1",
+    "training_bucket": "test-training-bucket",
+    "training_job": "test-training-job","deployment_project": "dep-proj", "training_project": "train-proj", "region": "us-central1",
          "artifacts_bucket": "art-bucket", "reference_model_uri": "gs://train/reference_model/model.pkl",
          "app_service_account": "turbo-app@dep-proj.iam.gserviceaccount.com"}
 ENV = {"EVERFIT_DATABASE_URL": "postgresql://u:dbpw@host:6543/postgres", "EVERFIT_SESSION_SECRET": "s" * 48,
@@ -54,6 +57,17 @@ def test_agent_config_carries_agent_settings_but_no_secrets(cfg):
     assert config["MONITORING_MODEL"] == "gpt-x" and config["TURBO_EXPERIMENT_ALLOW_TRAINING"] == "1"
     assert config["TURBO_USE_ADC_DIRECT"] == "1" and config["EVERFIT_DB_POOL_SIZE"] == "1"
     assert not any(v in json.dumps(config) for v in ("sk-openai", "dbpw", "enc-key", "wb-key", "global-sb-key"))
+
+
+def test_monitoring_configuration_reaches_agent_not_public_backend(cfg):
+    configured = {**ENV, "EVERFIT_MONITOR_RECENT_ROWS": "14",
+                  "EVERFIT_MONITOR_DRIFT_EXCLUDE": "id,month"}
+    agent = cfg.agent_config(configured, INFRA)
+    backend = cfg.backend_config(configured, INFRA)
+    assert agent["EVERFIT_MONITOR_RECENT_ROWS"] == "14"
+    assert agent["EVERFIT_MONITOR_DRIFT_EXCLUDE"] == "id,month"
+    assert "EVERFIT_MONITOR_RECENT_ROWS" not in backend
+    assert "EVERFIT_MONITOR_DRIFT_EXCLUDE" not in backend
 
 
 def test_training_stays_off_unless_enabled(cfg):
@@ -162,3 +176,23 @@ def test_summary_counts_errors_and_throughput(lt):
 def test_paid_jobs_need_explicit_confirmation(lt):
     with pytest.raises(SystemExit, match="costs-money"):
         lt.main(["--base-url", "http://x", "--start-jobs"])
+
+
+def test_training_infrastructure_reaches_agent(cfg):
+    agent = cfg.agent_config(ENV, INFRA)
+    backend = cfg.backend_config(ENV, INFRA)
+
+    expected = {
+        "TRAINING_PROJECT": INFRA["training_project"],
+        "TRAINING_REGION": INFRA["training_region"],
+        "TRAINING_BUCKET": INFRA["training_bucket"],
+        "TRAINING_JOB": INFRA["training_job"],
+    }
+
+    for key, value in expected.items():
+        assert agent[key] == value
+        assert key not in backend
+
+    assert agent["TURBO_USE_ADC_DIRECT"] == "1"
+    assert agent["TRAINING_SERVICE_ACCOUNT"] == INFRA["app_service_account"]
+    assert agent["ARTIFACTS_SERVICE_ACCOUNT"] == INFRA["app_service_account"]

@@ -863,6 +863,39 @@ def _decision_record(workspace_id: str, incident_id: str) -> dict | None:
         return {}
 
 
+def _validate_recovery_evidence(experiment: dict, experiment_id: str) -> dict:
+    """Server-side gate for the distinct, persistence-based recovery policy."""
+    import re
+    evidence = experiment.get("recovery_evidence")
+    if not isinstance(evidence, dict):
+        raise HTTPException(409, "Recovery evidence is missing.")
+    def nonnegative(value):
+        return (isinstance(value, (int, float)) and not isinstance(value, bool)
+                and math.isfinite(value) and value >= 0)
+    rows = evidence.get("evaluation_rows")
+    total = evidence.get("inference_rows")
+    candidate = evidence.get("candidate_rmse")
+    persistence = evidence.get("persistence_rmse")
+    reference = evidence.get("reference_model_uri")
+    artifact = evidence.get("artifact_uri")
+    bucket = os.getenv("EVERFIT_RECOVERY_TRAINING_BUCKET", "").strip()
+    expected = f"gs://{bucket}/training-runs/{experiment_id}/model.joblib"
+    if (not bucket or evidence.get("policy") != "unknown_category_persistence_v1"
+            or evidence.get("experiment_id") != experiment_id
+            or evidence.get("evaluation_split") != "chronological_holdout_20_percent"
+            or type(rows) is not int or rows < 30
+            or type(total) is not int or total < rows or rows != math.ceil(total * 0.2)
+            or not nonnegative(candidate) or not nonnegative(persistence)
+            or not candidate < persistence
+            or not isinstance(reference, str) or not reference.startswith("gs://")
+            or not evidence.get("workspace_id")
+            or artifact != expected or experiment.get("artifact_ref") != expected
+            or not re.fullmatch(r"[0-9a-f]{64}", str(evidence.get("artifact_sha256", "")))
+            or experiment.get("metric_comparison")):
+        raise HTTPException(409, "Recovery evidence does not meet the acceptance policy.")
+    return evidence
+
+
 def _verified_candidate(record: dict | None, experiment_id: str) -> dict:
     """Reject promotion without recorded, comparable evaluation evidence."""
     if record is None:
@@ -876,6 +909,9 @@ def _verified_candidate(record: dict | None, experiment_id: str) -> dict:
     )
     if not experiment or not str(experiment.get("artifact_ref") or "").startswith("gs://"):
         raise HTTPException(409, "No trained candidate artifact is recorded for this experiment.")
+    if experiment.get("recovery_evidence") is not None:
+        _validate_recovery_evidence(experiment, experiment_id)
+        return experiment
     valid_rmse_rows = [
         row for row in (experiment.get("metric_comparison") or [])
         if isinstance(row, dict)
@@ -903,7 +939,29 @@ def _promote_candidate(workspace: dict, incident_id: str, experiment_id: str,
     models = _model_store()
     model_id = str(uuid.uuid4())
     local = _ws_dir(workspace["id"]) / incident_id / experiment_id / "training_result.joblib"
-    if local.is_file():
+    if experiment.get("recovery_evidence") is not None:
+        evidence = _validate_recovery_evidence(experiment, experiment_id)
+        db = store()
+        current = db.get_workspace(workspace["id"])
+        active = current.get("production_model_id") if current else None
+        versions = db.list_model_versions(workspace["id"])
+        reference = next((m for m in versions if m.get("id") == active), None)
+        if (evidence["workspace_id"] != str(workspace["id"]) or not active
+                or active != workspace.get("production_model_id") or not reference
+                or reference.get("uri") != evidence["reference_model_uri"]
+                or f"/everfit/workspaces/{workspace['id']}/models/{active}/"
+                    not in evidence["reference_model_uri"]):
+            raise HTTPException(409, "Reference model changed or recovery workspace mismatch. Re-evaluate first.")
+        # Never prefer a potentially unrelated cached local file for recovery.
+        data = models.read_bytes(evidence["artifact_uri"])
+        sha = sha256_hex(data)
+        if sha != evidence["artifact_sha256"]:
+            raise HTTPException(409, "Candidate artifact changed. Re-evaluate first.")
+        uri = models.put_bytes(workspace["id"], model_id, ".joblib", data)
+        current = db.get_workspace(workspace["id"])
+        if not current or current.get("production_model_id") != active:
+            raise HTTPException(409, "Reference changed during promotion. Re-evaluate first.")
+    elif local.is_file():
         data = local.read_bytes()
         uri, sha = models.put_bytes(workspace["id"], model_id, ".joblib", data), sha256_hex(data)
     else:
@@ -915,12 +973,13 @@ def _promote_candidate(workspace: dict, incident_id: str, experiment_id: str,
             data = models.read_bytes(source)
             uri, sha = models.put_bytes(workspace["id"], model_id, ".joblib", data), sha256_hex(data)
     db = store()
-    model = db.add_model_version(
-        workspace["id"], model_id=model_id, role="candidate", source="promotion", uri=uri,
-        sha256=sha, parent_id=workspace.get("production_model_id"),
+    model = db.promote_model_version(
+        workspace["id"], expected_model_id=workspace.get("production_model_id"),
+        model_id=model_id, uri=uri, sha256=sha,
         details={"incident_id": incident_id, "experiment_id": experiment_id,
                  "artifact_ref": experiment["artifact_ref"]})
-    db.set_production_model(workspace["id"], model["id"])
+    if model is None:
+        raise HTTPException(409, "Production model changed during approval. Re-evaluate first.")
     return model
 
 
@@ -949,6 +1008,9 @@ def save_decision(req: DecisionRequest, user: dict = Depends(auth.current_user))
         experiment = _verified_candidate(record, experiment_id)
         try:
             production_id = _promote_candidate(workspace, incident_id, experiment_id, experiment)["id"]
+        except HTTPException:
+            # Preserve explicit policy conflicts (stale reference, changed artifact).
+            raise
         except Exception:  # noqa: BLE001
             logger.exception("Promotion failed")
             raise HTTPException(500, "The candidate model could not be promoted.") from None

@@ -36,13 +36,23 @@ def evaluation(monkeypatch):
     context = SimpleNamespace(
         reference_model=baseline,
         training_results={
-            "exp-1": SimpleNamespace(model=candidate)
+            "exp-1": SimpleNamespace(
+                model=candidate,
+                metrics={"best_test_rmse": 1.0},
+            )
         },
         evaluation_results={},
         data=pd.DataFrame({
             "sales_quantity": [10, 20, 30],
             "feature": [1, 2, 3],
         }),
+    )
+
+    def fake_holdout(experiment_id, runtime_data):
+        return runtime_data.tail(1).copy()
+
+    monkeypatch.setattr(
+        module, "_load_experiment_holdout", fake_holdout
     )
 
     return SimpleNamespace(
@@ -64,6 +74,9 @@ def test_evaluation_uses_models_from_context(evaluation):
     assert evaluation.calls[0]["baseline_model"] is evaluation.baseline
     assert evaluation.calls[0]["candidate_model"] is evaluation.candidate
     assert evaluation.calls[0]["target_column"] == "sales_quantity"
+    assert len(evaluation.calls[0]["data"]) == 1
+    assert result["evaluation_rows"] == 1
+    assert result["evaluation_split"] == "chronological_holdout_20_percent"
     assert evaluation.context.evaluation_results["exp-1"] is result
 
 
@@ -120,12 +133,15 @@ def test_evaluation_downloads_candidate_when_not_in_context(
         raising=False,
     )
 
-    result = evaluation.module._evaluate_experiment_impl(
-        evaluation.ctx, "exp-2"
-    )
+    with pytest.raises(
+        ValueError, match="Missing verified training results"
+    ):
+        evaluation.module._evaluate_experiment_impl(
+            evaluation.ctx, "exp-2"
+        )
 
-    assert result["candidate_better"] is True
     assert calls == ["exp-2"]
+    assert evaluation.context.evaluation_results == {}
 
 
 def test_evaluation_rejects_missing_candidate(evaluation):
@@ -152,6 +168,21 @@ def test_evaluation_propagates_comparison_failure(
     )
 
     with pytest.raises(RuntimeError, match="Synthetic evaluation failure"):
+        evaluation.module._evaluate_experiment_impl(
+            evaluation.ctx, "exp-1"
+        )
+
+    assert evaluation.context.evaluation_results == {}
+
+
+def test_evaluation_rejects_inconsistent_training_rmse(evaluation):
+    evaluation.context.training_results["exp-1"].metrics = {
+        "best_test_rmse": 99.0
+    }
+
+    with pytest.raises(
+        ValueError, match="Candidate test RMSE verification failed"
+    ):
         evaluation.module._evaluate_experiment_impl(
             evaluation.ctx, "exp-1"
         )

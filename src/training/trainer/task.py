@@ -723,7 +723,7 @@ def main():
         preprocessor=preprocessor,
         ML_algo=ML_algo,
         param_grid=config.param_grid,
-        bucket_name="training_request_bucket",
+        bucket_name=os.environ["TRAINING_BUCKET"],
         output_prefix="training-runs",
         wandb_project="forecasting-monitoring",
         XGBoost=is_xgboost,

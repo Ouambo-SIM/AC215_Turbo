@@ -139,8 +139,8 @@ def measure_production_performance(
         "ks_statistic": float(stat),
         "p_value": float(p_value),
         "limitation": (
-            "Assumes observed sales_quantity is aligned to each row's forecast; "
-            "orders by created_at, which must represent the observation sequence. "
+            f"Assumes observed {target_column} is aligned to each row's forecast; "
+            f"orders by {timestamp_column}, which must represent the observation sequence. "
             "No point-in-time replay is performed; residual drift alone is not proof of concept drift."
         ),
     }

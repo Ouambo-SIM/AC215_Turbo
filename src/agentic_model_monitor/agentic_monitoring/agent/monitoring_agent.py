@@ -136,7 +136,7 @@ class MonitoringAgent:
             )
 
             # Known-good project training template copied from run_experiment.py.
-            training_defaults = {'target_column': 'sales_quantity', 'preprocessor_config': {'lags': [2], 'cat_ftrs': ['event_name_1', 'event_type_1', 'event_name_2', 'event_type_2'], 'ordinal_ftrs': [], 'ordinal_cats': ['day_of_month', 'created_at'], 'target_ftr_tolag': [], 'month_ftrs': ['month'], 'wday_ftrs': ['wday']}, 'model_name': 'lasso', 'model_params': {'fit_intercept': True, 'random_state': 90}, 'param_grid': {'model__alpha': [0.001, 0.01, 0.1, 1, 10, 100, 1000], 'model__max_iter': [10000]}, 'cv_splits': 4, 'output_prefix': 'training-runs', 'wandb_project': 'forecasting-monitoring'}
+            training_defaults = {'target_column': 'sales_quantity', 'preprocessor_config': {'lags': [2], 'cat_ftrs': ['event_name_1', 'event_type_1', 'event_name_2', 'event_type_2'], 'ordinal_ftrs': [], 'ordinal_cats': ['day_of_month', 'created_at'], 'target_ftr_tolag': [], 'month_ftrs': ['month'], 'wday_ftrs': ['wday']}, 'model_name': 'lasso', 'model_params': {'fit_intercept': True, 'random_state': 90}, 'param_grid': {'model__alpha': [0.001, 0.1, 10], 'model__max_iter': [10000]}, 'cv_splits': 4, 'output_prefix': 'training-runs', 'wandb_project': 'forecasting-monitoring'}
             spec = ExperimentSpec(
                 experiment_type="same_model_retraining",
                 hypothesis=(

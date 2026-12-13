@@ -20,6 +20,8 @@ def impersonate(sa_email: str, project_id: str):
     if on_cloud_run or direct:
         credentials = source
     else:
+        if not sa_email:
+            raise ValueError("Service account required for impersonation")
         credentials = impersonated_credentials.Credentials(
             source_credentials=source,
             target_principal=sa_email,

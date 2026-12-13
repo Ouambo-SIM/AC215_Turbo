@@ -9,7 +9,7 @@ from .utilities import GSBucketSync
 
 gcs = GSBucketSync(
         bucket_name=os.environ["GCS_BUCKET_NAME"],
-        project_ID="apcpmp215"
+        project_ID=os.environ["ARTIFACTS_PROJECT"]
             # ,secret_path='secrets',
             # key_file_name=os.environ.get("KEY_FILE_NAME")
     )

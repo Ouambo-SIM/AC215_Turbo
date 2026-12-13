@@ -149,3 +149,4 @@ class ExperimentSummary(BaseModel):
         default_factory=list
     )
     artifact_ref: str | None = None
+    recovery_evidence: dict[str, Any] | None = None

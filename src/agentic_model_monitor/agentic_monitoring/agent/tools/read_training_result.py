@@ -14,7 +14,7 @@ def _get_gcs_client():
     bucket_name = os.environ["GCS_BUCKET_NAME"]
     return GSBucketSync(
         bucket_name=bucket_name,
-        project_ID="apcpmp215",
+        project_ID=os.environ["ARTIFACTS_PROJECT"],
     )
 
 

@@ -14,6 +14,30 @@ from .schemas.experiment_spec import (
 from .schemas.monitoring_context_spec import MonitoringContext
 
 
+def _recovery_findings(findings, recoveries):
+    """Use measured recovery evidence instead of conflicting LLM performance prose."""
+    if not recoveries:
+        return list(findings)
+    kept = [f for f in findings if f.category.lower().replace(" ", "_")
+            not in {"model_performance", "experiment_performance", "candidate_performance"}]
+    for evidence in recoveries:
+        candidate = evidence["candidate_rmse"]
+        persistence = evidence["persistence_rmse"]
+        reduction = (1 - candidate / persistence) * 100
+        kept.append(Finding(
+            category="inference_recovery",
+            severity="info",
+            summary=(
+                f"Verified candidate RMSE {candidate:.4f} versus persistence RMSE "
+                f"{persistence:.4f}: {reduction:.1f}% lower error on "
+                f"{evidence['evaluation_rows']} held-out observations. "
+                "Original production RMSE is unavailable; this is not a production accuracy comparison."
+            ),
+            evidence_refs=[evidence["artifact_uri"], evidence["reference_model_uri"]],
+        ))
+    return kept
+
+
 def build_agent_response(
     narrative: AgentNarrative,
     context: MonitoringContext,
@@ -22,6 +46,7 @@ def build_agent_response(
     experiments = []
     evaluation_incomplete = False
     evaluation_errors = []
+    recoveries = []
 
     for experiment_id, training_result in (
         context.training_results.items()
@@ -34,8 +59,19 @@ def build_agent_response(
         )
 
         comparisons = []
+        recovery = evaluation.get("recovery_evidence") if isinstance(evaluation, dict) else None
 
-        if evaluation and "error" not in evaluation:
+        if recovery:
+            recoveries.append(recovery)
+            summary = (
+                "Production inference failed on unseen categories. "
+                f"Candidate RMSE {recovery['candidate_rmse']:.4f}; "
+                f"persistence benchmark RMSE {recovery['persistence_rmse']:.4f} "
+                f"on {recovery['evaluation_rows']} held-out rows. "
+                "Recovery is eligible for human review, not automatic promotion. "
+                "Production RMSE is unavailable."
+            )
+        elif evaluation and "error" not in evaluation:
 
             baseline = evaluation["baseline"]
             candidate = evaluation["candidate"]
@@ -81,6 +117,25 @@ def build_agent_response(
                 + (f" Reason: {reason}" if reason else "")
             )
 
+        if (
+            not recovery
+            and isinstance(evaluation, dict)
+            and evaluation.get("recovery_status")
+                == "baseline_unknown_categories"
+        ):
+            recovery_rmse = evaluation["candidate"]["rmse"]
+            recovery_rows = evaluation["evaluation_rows"]
+
+            if evaluation.get("recovery_blocked_reason"):
+                summary += " Recovery blocked: " + evaluation["recovery_blocked_reason"]
+            summary += (
+                f" Candidate independently verified on "
+                f"{recovery_rows} held-out observations: "
+                f"RMSE {recovery_rmse:.4f}. "
+                "Candidate inference succeeded, but relative accuracy "
+                "improvement remains unverified."
+            )
+
         experiments.append(
             ExperimentSummary(
                 experiment_id=experiment_id,
@@ -88,6 +143,7 @@ def build_agent_response(
                 summary=summary,
                 metric_comparison=comparisons,
                 artifact_ref=training_result.model_gcs_uri,
+                recovery_evidence=recovery,
             )
         )
 
@@ -127,6 +183,23 @@ def build_agent_response(
             "Training finished, but a reliable baseline–candidate evaluation "
             "is unavailable. Promotion is blocked until the comparison succeeds."
         )
+    elif recoveries and not verified_comparisons:
+        recovery = min(recoveries, key=lambda e: e["candidate_rmse"])
+        measured = (
+            f"Candidate RMSE {recovery['candidate_rmse']:.4f} vs persistence "
+            f"RMSE {recovery['persistence_rmse']:.4f} on "
+            f"{recovery['evaluation_rows']} held-out observations."
+        )
+        recommendation = Recommendation(
+            action="REQUEST_HUMAN_REVIEW",
+            summary="Inference recovery candidate eligible for human review.",
+            rationale="Production cannot predict unseen categories. " + measured,
+            expected_benefit="Restore inference and outperform the persistence benchmark.",
+            risks=["Production RMSE is unavailable; relative accuracy improvement is unknown.",
+                   "Historical evaluation does not guarantee future performance."],
+            requires_approval=True,
+        )
+        executive_summary = measured + " Production RMSE unavailable. Explicit recovery approval required."
     elif verified_comparisons:
         experiment, rmse = min(
             verified_comparisons, key=lambda pair: pair[1].candidate
@@ -186,7 +259,7 @@ def build_agent_response(
 
     # Always surface verified, deterministic production accuracy measurements
     # in the dashboard, even if the LLM narrative omits them.
-    findings = list(narrative.findings)
+    findings = _recovery_findings(narrative.findings, recoveries)
     evidence_refs = list(narrative.evidence_refs)
     performance = context.monitoring_evidence.get("model_performance", {})
     if isinstance(performance, dict) and performance.get("status") == "measured":

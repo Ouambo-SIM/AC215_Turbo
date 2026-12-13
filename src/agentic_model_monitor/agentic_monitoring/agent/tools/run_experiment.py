@@ -127,7 +127,7 @@ recommending deployment.
     #          "cv_results": cv_df, 
     #         "model_gcs_uri": model_uri
                 
-    result= wait_for_experiment(experiment_id= experiment_id, execution_name=execution_name, poll_interval = 15,
+    result= wait_for_experiment(experiment_id= experiment_id, execution_name=execution_name, poll_interval = 5,
                                 timeout = 1800)
 
     
@@ -257,7 +257,7 @@ if main := __name__ == "__main__":
     "random_state": 90
   },
   "param_grid": {
-    "model__alpha": [0.001, 0.01, 0.1, 1, 10, 100, 1000],
+    "model__alpha": [0.001, 0.1, 10],
     "model__max_iter": [10000]
   },
   "cv_splits": 4,
@@ -352,7 +352,7 @@ async def debug_invoke(ctx, raw_arguments):
             if training.get("model_name", "lasso") != "lasso":
                 raise ValueError("Conflicting experiment model and training model")
 
-            defaults = {'target_column': 'sales_quantity', 'preprocessor_config': {'lags': [2], 'cat_ftrs': ['event_name_1', 'event_type_1', 'event_name_2', 'event_type_2'], 'ordinal_ftrs': [], 'ordinal_cats': ['day_of_month', 'created_at'], 'target_ftr_tolag': [], 'month_ftrs': ['month'], 'wday_ftrs': ['wday']}, 'model_name': 'lasso', 'model_params': {'fit_intercept': True, 'random_state': 90}, 'param_grid': {'model__alpha': [0.001, 0.01, 0.1, 1, 10, 100, 1000], 'model__max_iter': [10000]}, 'cv_splits': 4, 'output_prefix': 'training-runs', 'wandb_project': 'forecasting-monitoring'}
+            defaults = {'target_column': 'sales_quantity', 'preprocessor_config': {'lags': [2], 'cat_ftrs': ['event_name_1', 'event_type_1', 'event_name_2', 'event_type_2'], 'ordinal_ftrs': [], 'ordinal_cats': ['day_of_month', 'created_at'], 'target_ftr_tolag': [], 'month_ftrs': ['month'], 'wday_ftrs': ['wday']}, 'model_name': 'lasso', 'model_params': {'fit_intercept': True, 'random_state': 90}, 'param_grid': {'model__alpha': [0.001, 0.1, 10], 'model__max_iter': [10000]}, 'cv_splits': 4, 'output_prefix': 'training-runs', 'wandb_project': 'forecasting-monitoring'}
             completed = dict(defaults)
             completed.update(training)
 

@@ -69,13 +69,28 @@ CONFIG_KEYS = (
     "EVERFIT_SESSION_HOURS",
     "EVERFIT_MAX_UPLOAD_MB",
     "MAX_CONCURRENT_AGENT_RUNS",
+    # Configurable drift and production prediction evidence (agent only).
+    "EVERFIT_MONITOR_TARGET_COLUMN",
+    "EVERFIT_MONITOR_TIMESTAMP_COLUMN",
+    "EVERFIT_MONITOR_RECENT_ROWS",
+    "EVERFIT_MONITOR_MIN_HISTORY_ROWS",
+    "EVERFIT_MONITOR_MAX_DRIFT_FEATURES",
+    "EVERFIT_MONITOR_DRIFT_ALPHA",
+    "EVERFIT_MONITOR_DEGRADATION_THRESHOLD",
+    "EVERFIT_MONITOR_DRIFT_EXCLUDE",
+    "EVERFIT_MONITOR_DRIFT_PRIORITY",
 )
 
 # Settings the backend pods need; everything else in CONFIG_KEYS is for the agent job.
 AGENT_ONLY_CONFIG = ("SUPABASE_URL", "MONITORING_MODEL", "MONITORING_MAX_TOOL_ROUNDS",
                      "WANDB_ENTITY", "WANDB_PROJECT", "TURBO_EXPERIMENT_ONE_SHOT",
                      "TURBO_EXPERIMENT_REPLAY_RUN_ID", "TURBO_EXPERIMENT_ALLOW_TRAINING",
-                     "AGENT_TIMEOUT_SECONDS")
+                     "AGENT_TIMEOUT_SECONDS",
+                     "EVERFIT_MONITOR_TARGET_COLUMN", "EVERFIT_MONITOR_TIMESTAMP_COLUMN",
+                     "EVERFIT_MONITOR_RECENT_ROWS", "EVERFIT_MONITOR_MIN_HISTORY_ROWS",
+                     "EVERFIT_MONITOR_MAX_DRIFT_FEATURES", "EVERFIT_MONITOR_DRIFT_ALPHA",
+                     "EVERFIT_MONITOR_DEGRADATION_THRESHOLD", "EVERFIT_MONITOR_DRIFT_EXCLUDE",
+                     "EVERFIT_MONITOR_DRIFT_PRIORITY")
 
 
 class ConfigError(RuntimeError):
@@ -120,6 +135,7 @@ def backend_config(env: dict, infra: dict) -> dict:
         # Agent runs go to the Cloud Run job; pods keep no job state.
         "AGENT_RUNNER": "cloudrun",
         "EVERFIT_AGENT_JOB": agent_job_path(infra),
+        "EVERFIT_RECOVERY_TRAINING_BUCKET": infra["training_bucket"],
         "AGENT_URL": "",
         # Secure cookies, proxy-aware throttling, no untrusted pickle uploads.
         "EVERFIT_COOKIE_SECURE": "1",
@@ -134,6 +150,14 @@ def backend_config(env: dict, infra: dict) -> dict:
 
 def agent_config(env: dict, infra: dict) -> dict:
     config = shared_config(env, infra)
+    config.update({
+        "TRAINING_PROJECT": infra["training_project"],
+        "TRAINING_REGION": infra["training_region"],
+        "TRAINING_BUCKET": infra["training_bucket"],
+        "TRAINING_JOB": infra["training_job"],
+        "TRAINING_SERVICE_ACCOUNT": infra["app_service_account"],
+        "ARTIFACTS_SERVICE_ACCOUNT": infra["app_service_account"],
+    })
     config.update({"EVERFIT_DB_POOL_SIZE": "1", "EVERFIT_DB_MAX_OVERFLOW": "1",
                    "TURBO_RUN_MODE": "evaluation"})
     return config

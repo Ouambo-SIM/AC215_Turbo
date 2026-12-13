@@ -92,7 +92,7 @@ This serves a mock API on <http://127.0.0.1:8081> and does not execute live mode
 
 ## Continuous integration
 
-[`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on pushes and pull requests. It checks Python lint/tests/coverage (with a disposable PostgreSQL service), the Pulumi program with offline mocks, Playwright browser tests, and both Docker image builds. The workflow uploads test and coverage artifacts. **It does not currently deploy to Kubernetes after a merge**; see [Kubernetes deployment instructions](kubernetes/README.md).
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on pushes and pull requests. It checks Python lint/tests/coverage (with a disposable PostgreSQL service), the Pulumi program with offline mocks, Playwright browser tests, and both Docker image builds. The workflow uploads test and coverage artifacts. Its `deploy-gke` job **deploys a passing `main` commit only if seven required GitHub Actions deployment variables and an existing authorized GKE cluster are configured**. If they are missing, the job is skipped; a skipped job is *not* a public deployment. See [deployment finish checklist](docs/MS5_DEPLOYMENT_FINISH.md).
 
 ## API overview
 
@@ -127,42 +127,43 @@ See [design.md](design.md) for request/response shapes and diagrams.
 
 [Monitoring agent](src/agentic_model_monitor/README.md) · [Data processor](src/data_processor/README.md) · [Training](src/training/README.md) · [Ingestion](src/sales_ingestion/README.md) · [Frontend](src/app/frontend/README.md)
 
-## Milestone 5 verification (local, December 12, 2026)
+## Milestone 5 verification and submission status
 
-| Verification | Observed result |
+Last reported local run on **December 13, 2026**, before any subsequent changes:
+
+| Check | Last observed local result |
 |---|---|
-| Backend Python tests | **193 passed** |
-| Aggregate API/backend/agent coverage | **70.56%** (70% minimum enforced) |
-| Ruff lint and Python compilation | Passed |
-| Frontend Playwright tests | **25 passed** in previous local verification |
-| Integrated frontend and API Docker images | Built successfully |
-| Frontend and API container health | Both healthy |
-| nginx-to-FastAPI health | `GET /api/health` returned `{"status":"ok", ...}` |
-| Latest verified `milestone5` commit | `43e3418` (W&B transient-download retries) |
+| Backend tests | 499 passed, 5 skipped |
+| Aggregate coverage | 75.95% (70% minimum enforced) |
+| Ruff and Python compilation | Passed |
+| Playwright | 55 passed |
+| Local Docker API/frontend | Both healthy; `/api/health` returned `status: ok` |
 
-Reproduce the backend results from the repository root:
-
-```bash
-uv sync --locked --python 3.13
-uv run --locked just ci
-```
-
-To check frontend tests and Docker independently:
+These are historical local results, **not a guarantee for the current commit**. Re-run:
 
 ```bash
 bash scripts/verify_local.sh
-bash scripts/demo_check.sh
+python3 scripts/check_gke_readiness.py
 ```
 
-### Coverage gaps and known limitations
+The prediction-monitoring implementation compares **actual production `.predict()`
+outputs** with aligned observed sales, reports MAE/WAPE/RMSE/bias and residual
+drift, and keeps monitoring read-only. [Configure windows and drift exclusions](docs/MS5_MONITORING_CONFIGURATION.md).
 
-The **70.56% is aggregate coverage**, not a claim that every module is covered. In the last local report, examples of under-tested modules included:
+The application supports two verified human approval pathways:
 
-- `monitoring_agent.py`, `tools/trainer.py`, `tools/model_registry.py`, and `tools/save_memory.py` (0% in the offline suite).
-- `tools/inference.py` (~29%) and `tools/read_training_result.py` (~38%).
-- `training/utilities/llm_utility_tools/retrieve_experiment.py` (~39%); its transient W&B download retry behavior has dedicated unit tests, but live service behavior is not covered.
-- `data_processor/pipeline_cli.py` and `data_processor/tracking.py` (0%).
+- Standard promotion requires a strictly lower measured candidate RMSE
+  compared with the production model and a saved model artifact.
+- Inference recovery handles incompatible production models using independently
+  verified held-out candidate performance and an aligned persistence benchmark.
 
-These percentages describe the **offline test report** and do not establish whether the functions work in an authenticated cloud environment. The local Docker smoke test checks containers and HTTP connectivity, but does not prove public cloud access, Kubernetes scaling, IAM permissions, or cloud-triggered retraining.
+Recovery approval verifies artifact identity and the active reference model.
+Atomic database promotion protects against concurrent production-model updates.
+No automatic promotion occurs.
 
-The repository includes Kubernetes manifests and deployment tooling under `kubernetes/` and `infrastructure/`; **actual public hosting, scaling evidence, and automatic deployment on merge must be verified separately**. The current approval API records explicit human decisions but does not independently enforce a verified improvement threshold; apply a separate validation gate before claiming fully automated safe promotion. The application is intended for trusted use, and job state is held in memory.
+**Cloud deployment is not established by local tests.** To complete the showcase:
+verify `deploy-gke` ran successfully on `main` (not skipped), confirm a real public
+HTTPS URL works from another device, demonstrate autoscaling and restore service,
+and capture screenshots / video / blog submission evidence. Use
+[the final deployment runbook](docs/MS5_DEPLOYMENT_FINISH.md). Never commit
+`secrets/turbo.env` or promote an unverified uploaded model.

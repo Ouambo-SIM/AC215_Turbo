@@ -66,7 +66,9 @@ async function runExperiment() {
 function showExperimentResult(result) {
     state.experiment = result;
     showLoading(false);
-    const ok = !!bestExperiment(result);
+    const selected = bestExperiment(result);
+    const ok = !!selected;
+    const recovery = ok && recoveryEligible(selected);
     // A fully evaluated candidate may simply fail to improve production.
     // Do not misreport this as an incomplete model comparison.
     const hasVerifiedComparison = (result.experiments || []).some((e) =>
@@ -77,7 +79,7 @@ function showExperimentResult(result) {
             m.baseline >= 0 && m.candidate >= 0));
     const noImprovement = !ok && hasVerifiedComparison;
     const statusMessage = ok
-        ? "Experiment evaluated. Review the comparison before approving."
+        ? (recovery ? "Recovery candidate evaluated. Review the persistence benchmark before approving." : "Experiment evaluated. Review the comparison before approving.")
         : noImprovement
             ? "Comparison completed: the candidate did not improve RMSE. Keep the current production model."
             : "Candidate comparison is incomplete. Approval is disabled; inspect the experiment error.";
@@ -87,12 +89,12 @@ function showExperimentResult(result) {
     $("decisionControls").classList.remove("hidden");
     $("approveBtn").disabled = !ok;
     $("approveBtn").title = ok
-        ? "Promote the candidate with verified lower RMSE"
+        ? (recovery ? "Approve verified inference recovery" : "Promote the candidate with verified lower RMSE")
         : noImprovement
             ? "Candidate has no verified RMSE improvement over production"
             : "Candidate comparison lacks verified metrics or an artifact";
     $("approvalHint").textContent = ok
-        ? "Approve replaces the active reference model with a candidate that has lower evaluated RMSE."
+        ? (recovery ? "Approve replaces the failing reference with a candidate that beat persistence. Production RMSE is unavailable." : "Approve replaces the active reference model with a candidate that has lower evaluated RMSE.")
         : noImprovement
             ? "Comparison complete; candidate RMSE is equal to or worse than production. Keep the current model."
             : "Approval unavailable: candidate must have an artifact and a verified, strictly lower RMSE than production. You can keep the current model.";

@@ -16,10 +16,10 @@ def execute_training_job(config_uri: str) -> dict:
     """
     # Configure the required environment variables and grant the agent service account
     # roles/run.jobsExecutorWithOverrides on the Cloud Run job.
-    project_id = "ac215-507918"
-    region = "us-central1"
-    job_name = "forecasting-training-job"
-    allowed_prefix = "gs://training_request_bucket/training-configs/"
+    project_id = os.environ["TRAINING_PROJECT"]
+    region = os.getenv("TRAINING_REGION", "us-central1")
+    job_name = os.getenv("TRAINING_JOB", "forecasting-training-job")
+    allowed_prefix = f"gs://{os.environ['TRAINING_BUCKET']}/training-configs/"
 
     # Only allow configurations from our approved GCS location
     if not config_uri.startswith(allowed_prefix):
@@ -94,8 +94,8 @@ def get_training_job_status(execution_name: str) -> dict:
         message: Optional status information
     """
 
-    project_id = "ac215-507918"
-    region = "us-central1"
+    project_id = os.environ["TRAINING_PROJECT"]
+    region = os.getenv("TRAINING_REGION", "us-central1")
 
     command = [
         "gcloud",
