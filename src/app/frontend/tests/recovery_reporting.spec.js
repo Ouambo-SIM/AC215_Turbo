@@ -56,11 +56,20 @@ test("invalid recovery evidence does not become eligible", async ({page}) => {
 test("recovery uses the original full-width table styling and approved result metrics", async ({page}) => {
   await installFakeApi(page);
   await page.goto("/index.html");
+
+  // Enter the actual dashboard using the existing mock API.
+  await page.click("#openUploadModalBtn");
+  await page.setInputFiles(
+    "#fileInput", require("./fakeApi").modelFile()
+  );
+  await page.click("#submitUploadBtn");
+  await expect(page.locator("#evaluationView")).toBeVisible();
   await page.evaluate(e => {
     renderExperiments([e]);
     state.experiment = {incident_id: "recovery-ui-test", experiments: [e]};
     state.decision = "approve";
     renderFinal("approve", "approved-test-model", false);
+    setStep(6);
   }, experiment);
   const comparison = page.locator('[data-recovery-report="true"] table.exp-table');
   await expect(comparison).toHaveCount(1);
@@ -70,10 +79,35 @@ test("recovery uses the original full-width table styling and approved result me
   await expect(final).toHaveCount(1);
   await expect(final).toContainText("3.9247");
   await expect(final).toContainText("5.4406");
-  await expect(final).toContainText("Unavailable");
+  await expect(final).toContainText("27.9%");
+  await expect(final).not.toContainText("Unavailable");
+  await expect(final.locator("tbody tr")).toHaveCount(3);
+
+  const details = page.locator(
+    '#finalSection details[data-recovery-details="true"]'
+  );
+
+  await expect(details).toHaveCount(1);
+  await expect(details).not.toHaveAttribute("open", "");
+  await expect(details.locator("p").first()).not.toBeVisible();
+
+  await expect(page.locator("#finalSection")).toBeVisible();
+  await expect(details.locator("summary")).toBeVisible();
+  await details.locator("summary").click();
+  await expect(details).toHaveAttribute("open", "");
+
+  await expect(details).toContainText("Production RMSE: Unavailable");
+  await expect(details).toContainText("Held-out observations: 40");
+  await expect(details).toContainText("Candidate inference checks: 199");
+  await expect(details.locator("p").first()).toBeVisible();
+
+  await details.locator("summary").click();
+  await expect(details).not.toHaveAttribute("open", "");
+  await expect(details.locator("p").first()).not.toBeVisible();
   await page.evaluate(() => {
     state.decision = "reject";
     renderFinal("reject", "previous-test-model", false);
   });
   await expect(final).toHaveCount(0);
+  await expect(details).toHaveCount(0);
 });

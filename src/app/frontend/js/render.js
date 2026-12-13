@@ -138,12 +138,21 @@ function recoveryFinalMetrics(e) {
     const rows = [
         ["Candidate RMSE", v.candidate_rmse.toFixed(4)],
         ["Persistence benchmark RMSE", v.persistence_rmse.toFixed(4)],
-        ["RMSE reduction vs persistence", `${pct.toFixed(1)}%`],
-        ["Production RMSE", "Unavailable"],
-        ["Held-out observations", v.evaluation_rows],
-        ["Candidate inference checks", `${v.inference_rows} rows`],
+        ["RMSE reduction vs benchmark", `${pct.toFixed(1)}%`],
     ];
-    return `<table class="exp-table" data-recovery-final="true"><thead><tr><th>Metric</th><th>Value</th></tr></thead><tbody>${rows.map(([name, value]) => `<tr><td>${esc(name)}</td><td>${esc(value)}</td></tr>`).join("")}</tbody></table>`;
+    return `<table class="exp-table" data-recovery-final="true">
+        <thead><tr><th>Metric</th><th>Value</th></tr></thead>
+        <tbody>${rows.map(([name, value]) =>
+            `<tr><td>${esc(name)}</td><td>${esc(value)}</td></tr>`
+        ).join("")}</tbody>
+        </table>
+        <p class="muted">Original model incompatible with current data.</p>
+        <details data-recovery-details="true" style="margin-top:10px">
+            <summary style="cursor:pointer">Technical details</summary>
+            <p>Production RMSE: Unavailable</p>
+            <p>Held-out observations: ${esc(v.evaluation_rows)}</p>
+            <p>Candidate inference checks: ${esc(v.inference_rows)} rows</p>
+        </details>`;
 }
 
 // The standard result renderer owns all decisions, status and existing layout.
