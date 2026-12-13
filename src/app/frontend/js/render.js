@@ -145,14 +145,7 @@ function recoveryFinalMetrics(e) {
         <tbody>${rows.map(([name, value]) =>
             `<tr><td>${esc(name)}</td><td>${esc(value)}</td></tr>`
         ).join("")}</tbody>
-        </table>
-        <p class="muted">Original model incompatible with current data.</p>
-        <details data-recovery-details="true" style="margin-top:10px">
-            <summary style="cursor:pointer">Technical details</summary>
-            <p>Production RMSE: Unavailable</p>
-            <p>Held-out observations: ${esc(v.evaluation_rows)}</p>
-            <p>Candidate inference checks: ${esc(v.inference_rows)} rows</p>
-        </details>`;
+        </table>`;
 }
 
 // The standard result renderer owns all decisions, status and existing layout.

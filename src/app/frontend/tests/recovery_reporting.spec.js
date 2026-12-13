@@ -83,31 +83,14 @@ test("recovery uses the original full-width table styling and approved result me
   await expect(final).not.toContainText("Unavailable");
   await expect(final.locator("tbody tr")).toHaveCount(3);
 
-  const details = page.locator(
+  await expect(final).toBeVisible();
+  await expect(page.locator(
     '#finalSection details[data-recovery-details="true"]'
-  );
+  )).toHaveCount(0);
 
-  await expect(details).toHaveCount(1);
-  await expect(details).not.toHaveAttribute("open", "");
-  await expect(details.locator("p").first()).not.toBeVisible();
-
-  await expect(page.locator("#finalSection")).toBeVisible();
-  await expect(details.locator("summary")).toBeVisible();
-  await details.locator("summary").click();
-  await expect(details).toHaveAttribute("open", "");
-
-  await expect(details).toContainText("Production RMSE: Unavailable");
-  await expect(details).toContainText("Held-out observations: 40");
-  await expect(details).toContainText("Candidate inference checks: 199");
-  await expect(details.locator("p").first()).toBeVisible();
-
-  await details.locator("summary").click();
-  await expect(details).not.toHaveAttribute("open", "");
-  await expect(details.locator("p").first()).not.toBeVisible();
   await page.evaluate(() => {
     state.decision = "reject";
     renderFinal("reject", "previous-test-model", false);
   });
   await expect(final).toHaveCount(0);
-  await expect(details).toHaveCount(0);
 });
