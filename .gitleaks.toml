@@ -1,0 +1,10 @@
+title = "Turbo secret protection"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "supabase-secret-key"
+description = "Supabase privileged API key"
+regex = '''sb_secret_[A-Za-z0-9_-]{10,}'''
+keywords = ["sb_secret_"]

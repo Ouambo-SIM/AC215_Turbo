@@ -272,3 +272,34 @@ def test_connect_without_encryption_key_fails_safely(everfit_env, monkeypatch):
 
     assert response.status_code == 503
     assert client.get("/connection").json()["connection"] is None
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("endpoint", ["/evaluations", "/experiments"])
+def test_revoked_credentials_block_cloud_work(
+    everfit_env, monkeypatch, endpoint
+):
+    client = everfit_env.client()
+
+    for project in list(everfit_env.supabase.projects):
+        everfit_env.supabase.projects[project] = RuntimeError(
+            "Unregistered API key"
+        )
+
+    launched = []
+
+    def unexpected_start(*args, **kwargs):
+        launched.append(True)
+        raise AssertionError("Invalid credentials launched a job")
+
+    monkeypatch.setattr(
+        everfit_env.turbo_api,
+        "_start_job",
+        unexpected_start,
+    )
+
+    response = client.post(endpoint)
+
+    assert response.status_code == 409
+    assert "Reconnect" in response.json()["detail"]
+    assert not launched

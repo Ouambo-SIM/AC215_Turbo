@@ -43,3 +43,6 @@ coverage-full.xml
 
 # Cloud validation and load-test outputs
 validation-results/
+
+# Private experiment evidence
+evidence/

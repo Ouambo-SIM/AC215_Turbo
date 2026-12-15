@@ -113,7 +113,7 @@ def _classify_fetch_error(exc: Exception, key: str, table: str) -> ConnectionVal
         return ConnectionValidationError(
             f'Table "{table}" was not found or is not exposed through the Supabase API. '
             "Check the name and its capitalization.", "table")
-    if any(s in text_ for s in ("invalid api key", "jwt", "401", "no api key", "unauthorized")):
+    if any(s in text_ for s in ("invalid api key", "unregistered api key", "jwt", "401", "no api key", "unauthorized")):
         return ConnectionValidationError("Supabase rejected the API key.", "key")
     if any(s in text_ for s in ("permission denied", "42501", "403")):
         return ConnectionValidationError(

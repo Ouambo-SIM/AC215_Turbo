@@ -813,13 +813,31 @@ def _verify_workspace_credentials(user: dict) -> None:
         )
 
     try:
-        decrypt_secret(ciphertext, encryption_key)
+        key = decrypt_secret(ciphertext, encryption_key)
     except Exception:
         raise HTTPException(
             409,
             "Your saved database connection needs to be refreshed. "
             "Open workspace settings, re-enter your Supabase "
             "credential, save the connection, and try again.",
+        ) from None
+
+    try:
+        probe_connection(
+            workspace["db_url"],
+            key,
+            workspace["db_table"],
+        )
+    except ConnectionValidationError as exc:
+        if exc.field == "key":
+            raise HTTPException(
+                409,
+                "Supabase rejected your saved credentials. "
+                "Reconnect your database before continuing.",
+            ) from None
+        raise HTTPException(
+            400,
+            str(exc),
         ) from None
 
 
