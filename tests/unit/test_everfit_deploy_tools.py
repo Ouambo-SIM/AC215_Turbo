@@ -85,7 +85,7 @@ def test_missing_required_values_are_named_not_shown(cfg):
 def test_cloud_run_secret_mapping(cfg):
     assert cfg.cloud_run_secret_flag(ENV) == (
         "EVERFIT_DATABASE_URL=everfit-database-url:latest,EVERFIT_ENCRYPTION_KEY=everfit-encryption-key:latest,"
-        "OPENAI_API_KEY=everfit-openai-api-key:latest,WANDB_API_KEY=everfit-wandb-api-key:latest")
+        "OPENAI_API_KEY=everfit-openai-api-key:latest,WANDB_API_KEY=wandb-api-key:latest")
     assert set(cfg.agent_secret_values(ENV).values()) == {"postgresql://u:dbpw@host:6543/postgres",
                                                           "enc-key", "sk-openai", "wb-key"}
 

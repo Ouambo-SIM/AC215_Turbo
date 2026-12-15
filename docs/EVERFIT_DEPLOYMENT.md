@@ -144,3 +144,18 @@ The application tables can be dropped in the Supabase SQL Editor with
 | Secret Manager | always (4 secrets, 1 version each) | ~$0.24/month |
 | Artifact Registry storage | always | ~$0.10/GB-month |
 | OpenAI / W&B | per agent run | unchanged from before |
+
+### Shared W&B credential
+
+The monitoring agent and forecasting training job use the same
+Google Secret Manager credential: `wandb-api-key:latest`.
+
+The application service account requires Secret Manager Secret
+Accessor permission on this specific secret.
+
+When rotating W&B credentials, update this canonical secret.
+New Cloud Run executions retrieve the latest version without
+requiring an application rebuild.
+
+The legacy `everfit-wandb-api-key` secret should not be removed
+until all deployed consumers have been checked.

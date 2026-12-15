@@ -42,7 +42,7 @@ AGENT_SECRETS = {
     "EVERFIT_DATABASE_URL": "everfit-database-url",
     "EVERFIT_ENCRYPTION_KEY": "everfit-encryption-key",
     "OPENAI_API_KEY": "everfit-openai-api-key",
-    "WANDB_API_KEY": "everfit-wandb-api-key",
+    "WANDB_API_KEY": "wandb-api-key",
 }
 AGENT_REQUIRED = ("EVERFIT_DATABASE_URL", "EVERFIT_ENCRYPTION_KEY", "OPENAI_API_KEY")
 
