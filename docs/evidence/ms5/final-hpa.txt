@@ -1,0 +1,2 @@
+NAME        REFERENCE              TARGETS       MINPODS   MAXPODS   REPLICAS   AGE
+turbo-api   Deployment/turbo-api   cpu: 7%/60%   2         4         4          2d19h

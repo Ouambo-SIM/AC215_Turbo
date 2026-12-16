@@ -1,0 +1,3 @@
+NAME                                               STATUS   ROLES    AGE     VERSION
+gke-everfit-showcase-turbo-workers-6ecbde5e-4vxs   Ready    <none>   2d19h   v1.36.6-gke.1146000
+gke-everfit-showcase-turbo-workers-6ecbde5e-lmlv   Ready    <none>   2d19h   v1.36.6-gke.1146000

@@ -129,12 +129,12 @@ See [design.md](design.md) for request/response shapes and diagrams.
 
 ## Milestone 5 verification and submission status
 
-Last reported local run on **December 13, 2026**, before any subsequent changes:
+Last reported local run on **December 15, 2026**, before any subsequent changes:
 
 | Check | Last observed local result |
 |---|---|
-| Backend tests | 499 passed, 5 skipped |
-| Aggregate coverage | 75.95% (70% minimum enforced) |
+| Backend tests | 501 passed, 5 skipped |
+| Aggregate coverage | 75.96% (70% minimum enforced) |
 | Ruff and Python compilation | Passed |
 | Playwright | 55 passed |
 | Local Docker API/frontend | Both healthy; `/api/health` returned `status: ok` |
@@ -167,3 +167,167 @@ HTTPS URL works from another device, demonstrate autoscaling and restore service
 and capture screenshots / video / blog submission evidence. Use
 [the final deployment runbook](docs/MS5_DEPLOYMENT_FINISH.md). Never commit
 `secrets/turbo.env` or promote an unverified uploaded model.
+
+
+## Final deployment and demonstration
+
+- Live application: https://everfit-showcase.duckdns.org/
+- Project blog: https://harvard-iacs.github.io/AC215-Projects/projects/ac215-fall-2026/everfit-ai/
+- Presentation: https://www.youtube.com/watch?v=Z-Qx9bAaoZg
+- Deployment: Google Kubernetes Engine with automated GitHub Actions releases.
+- Verified deployment workflow: https://github.com/Ouambo-SIM/AC215_Turbo/actions/runs/49641968347
+
+The deployed application requires authenticated access.
+
+### Current ML workflow limitations
+
+Evaluation and retraining are initiated by the user through the dashboard.
+Once initiated, the agent orchestrates data preparation, investigation,
+training and candidate evaluation. Scheduled retraining triggered by new
+data is not currently implemented. Production model replacement requires
+explicit human approval.
+
+The CI/CD workflow automatically releases application updates, but does
+not automatically retrain models on every code change.
+
+General-purpose LLM token comparisons are preliminary and do not establish
+equivalent-workload performance or total operating cost savings.
+
+## Milestone 5: Final Deployment and Project Delivery
+
+### Project Deliverables
+
+- **Application:** https://everfit-showcase.duckdns.org/
+- **Blog:** https://harvard-iacs.github.io/AC215-Projects/projects/ac215-fall-2026/everfit-ai/
+- **Video:** https://www.youtube.com/watch?v=Z-Qx9bAaoZg
+- **Submission branch:** main
+- **Cloud provider:** Google Cloud Platform
+- **Deployment:** Google Kubernetes Engine (GKE)
+
+### Production Deployment
+
+- Public HTTPS access with authentication.
+- Containerized frontend and FastAPI backend.
+- Independent Cloud Run monitoring and training jobs.
+- Kubernetes Horizontal Pod Autoscaling.
+- Node pool autoscaling and pod disruption budgets.
+- Persistent application state and model version management.
+- Google Secret Manager integration.
+- Encrypted workspace database credentials.
+- Automated GitHub Actions testing, builds and deployment.
+
+### Kubernetes Scaling Validation
+
+| Parameter | Configuration |
+|---|---|
+| Minimum backend replicas | 2 |
+| Maximum backend replicas | 4 |
+| CPU utilization target | 60% |
+| Worker nodes during validation | 2 |
+| Frontend replicas | 2 |
+
+The December 15, 2026 load test was initiated using:
+
+    bash kubernetes/validate.sh --load 40 300 --pod-restart --wait-scale-down
+
+Kubernetes recorded a SuccessfulRescale event increasing the
+desired backend replica count to four because CPU utilization
+exceeded the configured target.
+
+Three backend replicas became available at the captured
+observation. Both frontend replicas and both worker nodes
+remained ready.
+
+The validation also initiated a backend pod deletion to exercise
+resilience. Successful recovery is not asserted without the
+completed validation output.
+
+CPU utilization subsequently fell to approximately 1-2%.
+The HPA subsequently reduced the desired replica count from four to three and then two as CPU utilization fell below the target. Both backend and frontend deployments returned to 2/2 ready replicas, confirming successful automatic scale-up and scale-down.
+
+Evidence: [Deployment validation logs](docs/evidence/ms5/).
+
+### CI/CD and Testing
+
+| Metric | Result |
+|---|---|
+| Backend tests passed | 501 |
+| Tests skipped | 5 |
+| Tests failed | 0 |
+| Reported backend coverage | 75.96% |
+| Required coverage | 70% |
+| Ruff linting | Passed |
+
+GitHub Actions runs backend tests, API integration tests,
+Playwright frontend tests, infrastructure tests using offline
+mocks, and Docker image builds.
+
+Passing main-branch commits are automatically deployed to GKE.
+
+Verified deployment workflow:
+https://github.com/Ouambo-SIM/AC215_Turbo/actions/runs/49641968347
+
+Testing gaps are documented in [tests/README.md](tests/README.md).
+
+Standalone training and ingestion test suites are not
+comprehensively exercised by the current CI workflow.
+
+### Machine Learning Workflow
+
+The application integrates data preparation, model evaluation,
+drift detection, candidate training, performance verification
+and human-approved production model replacement.
+
+Demonstrated recovery experiment:
+
+| Metric | Result |
+|---|---|
+| Available observations | 199 |
+| Training observations | 159 |
+| Held-out observations | 40 |
+| Candidate RMSE | 3.9247 |
+| Persistence benchmark RMSE | 5.4406 |
+| RMSE reduction vs benchmark | 27.9% |
+
+The original production model could not generate valid predictions
+on the evaluated dataset. No numerical improvement over the
+original model is claimed.
+
+Production model replacement requires verified evaluation
+evidence, artifact validation and explicit human approval.
+
+### Challenges and Solutions
+
+- Long-running investigations: independent Cloud Run jobs.
+- Changing workloads: Kubernetes autoscaling.
+- Invalid database credentials: authentication preflight checks.
+- Credential exposure: revocation, source cleanup and local
+  Gitleaks secret scanning.
+- Inconsistent W&B credentials: shared Secret Manager credential
+  across monitoring and training jobs.
+- Unsafe model replacement: verified metrics and human approval.
+
+### Known Limitations
+
+- Evaluation and retraining are currently user-triggered.
+- Scheduled retraining triggered by new data is not implemented.
+- CI/CD deploys application code but does not automatically
+  retrain models after every code change.
+- External service outages can interrupt experiments.
+- Automatic recovery of completed training after a subsequent
+  retrieval failure is not implemented.
+- Mandatory CI secret scanning remains future work.
+- Broader model compatibility and production security hardening
+  remain future work.
+- Token efficiency results are exploratory. Workloads and models
+  differed, and complete Turbo token attribution was not
+  established. No definitive total cost savings are claimed.
+
+### Post-Submission Infrastructure
+
+Following course staff guidance, dedicated cloud resources may
+be decommissioned after final submission to avoid ongoing costs.
+The public application URL may become unavailable afterward.
+
+Source code, deployment instructions, experiment evidence,
+screenshots and CI/CD records are retained for reproducibility.

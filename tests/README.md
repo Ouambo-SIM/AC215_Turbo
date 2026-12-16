@@ -96,12 +96,12 @@ bash scripts/demo_check.sh
 
 This starts the real frontend/API and checks read-only HTTP health through nginx. Remote model processing and service permissions are beyond that check. CI runs Python tests, Playwright and Docker image builds on each push or pull request.
 
-## Milestone 5 verified local test results (December 12, 2026)
+## Milestone 5 verified local test results (December 15, 2026)
 
 | Verification | Observed result |
 |---|---|
-| Backend tests | **193 passed** |
-| Aggregate backend coverage | **70.56%** |
+| Backend tests | **501 passed, 5 skipped** |
+| Aggregate backend coverage | **75.96%** |
 | Minimum required coverage | **70%** (`--cov-fail-under=70`) |
 | Ruff lint and Python compilation | Passed |
 | XML coverage and JUnit reports | Generated |
@@ -109,7 +109,7 @@ This starts the real frontend/API and checks read-only HTTP health through nginx
 | Integrated Docker images and container health | Passed |
 | nginx-to-FastAPI health endpoint | Passed |
 
-Ruff covers the FastAPI implementation, data processor, monitoring agent and test code. GitHub Actions runs backend Python checks, browser tests, and Docker builds on pushes and pull requests. **The current workflow does not automatically deploy Kubernetes on merges to `main`.**
+Ruff covers the FastAPI implementation, data processor, monitoring agent and test code. GitHub Actions runs backend Python checks, browser tests, and Docker builds on pushes and pull requests. **The current workflow automatically deploys passing main-branch commits to the configured GKE cluster.**
 
 ### Modules with missing or partial test coverage
 

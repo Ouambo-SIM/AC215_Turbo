@@ -1,0 +1,3 @@
+NAME             READY   UP-TO-DATE   AVAILABLE   AGE
+turbo-api        3/4     4            3           2d19h
+turbo-frontend   2/2     2            2           2d19h

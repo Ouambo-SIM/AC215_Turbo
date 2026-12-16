@@ -1,0 +1,10 @@
+completed	success	Unify W&B credentials across agent and training jobs	Turbo CI	main	push	49641968347	4m40s	2026-12-15T20:38:57Z
+completed	success	Prevent credential leaks and validate database credentials before age…	Turbo CI	main	push	49636019774	4m23s	2026-12-15T20:09:34Z
+completed	success	Remove redundant recovery details from approval card	Turbo CI	main	push	49145160278	7m19s	2026-12-13T18:11:01Z
+completed	success	Simplify recovery dashboard and verify expandable technical details	Turbo CI	main	push	49144957068	5m54s	2026-12-13T18:09:08Z
+completed	success	Prevent encryption key rotation and validate workspace credentials	Turbo CI	main	push	49140478968	5m38s	2026-12-13T17:26:56Z
+completed	success	Enable IAM-authenticated GKE deployment endpoint	Turbo CI	main	push	49087877919	5m1s	2026-12-13T08:35:22Z
+completed	success	Fix agent recommendation to reflect verified model comparison	Turbo CI	main	push	49068352383	2m5s	2026-12-13T04:47:19Z
+completed	success	Add production prediction-based degradation monitoring	Turbo CI	main	push	49066277817	1m59s	2026-12-13T04:22:31Z
+completed	success	Merge pull request #14 from Ouambo-SIM/feature/ms5-final-readiness	Turbo CI	main	push	49062906014	1m45s	2026-12-13T03:42:42Z
+completed	success	EverFit.ai multi-user authentication, Cloud Run integration and Kuber…	Turbo CI	main	push	49035695107	1m58s	2026-12-12T22:40:42Z
